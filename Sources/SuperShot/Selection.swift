@@ -14,7 +14,20 @@ struct Shot {
 final class SelectionController {
     private var windows: [OverlayWindow] = []
     private var completion: ((Shot?) -> Void)?
+    private var pickCompletion: (((NSScreen, CGRect)?) -> Void)?
     private static var current: SelectionController?
+
+    /// Lets the user pick an area or a window and returns its rectangle instead of an image.
+    /// The rectangle is in display points with a top-left origin, as ScreenCaptureKit expects.
+    static func pickRect(completion: @escaping ((NSScreen, CGRect)?) -> Void) {
+        guard current == nil else { return }
+        let c = SelectionController()
+        current = c
+        c.pickCompletion = completion
+        Task { @MainActor in
+            await c.show(mode: .area, allowWindowMode: true)
+        }
+    }
 
     static func start(mode: SelectMode, allowWindowMode: Bool = true, completion: @escaping (Shot?) -> Void) {
         guard current == nil else { return }
@@ -42,6 +55,13 @@ final class SelectionController {
         for (screen, image) in frozen {
             let w = OverlayWindow(screen: screen, frozen: image, mode: mode, allowWindowMode: allowWindowMode, windows: windowList)
             w.onFinish = { [weak self] shot in self?.finish(shot) }
+            if pickCompletion != nil {
+                w.view.picksRect = true
+                w.onPick = { [weak self] r in
+                    let rect = CGRect(x: r.minX, y: screen.frame.height - r.maxY, width: r.width, height: r.height)
+                    self?.finishPick((screen, rect.intersection(CGRect(origin: .zero, size: screen.frame.size))))
+                }
+            }
             w.onModeChange = { [weak self] m in self?.windows.forEach { $0.view.mode = m } }
             windows.append(w)
         }
@@ -51,7 +71,15 @@ final class SelectionController {
         (windows.first { $0.frame.contains(mouse) } ?? windows.first)?.makeKey()
     }
 
+    private func finishPick(_ result: (NSScreen, CGRect)?) {
+        let done = pickCompletion
+        pickCompletion = nil
+        finish(nil)
+        done?(result)
+    }
+
     private func finish(_ shot: Shot?) {
+        if pickCompletion != nil { finishPick(nil); return }
         windows.forEach { $0.orderOut(nil) }
         windows.removeAll()
         let done = completion
@@ -65,6 +93,7 @@ final class OverlayWindow: NSWindow {
     let view: OverlayView
     var onFinish: ((Shot?) -> Void)?
     var onModeChange: ((SelectMode) -> Void)?
+    var onPick: ((NSRect) -> Void)?
 
     init(screen: NSScreen, frozen: CGImage, mode: SelectMode, allowWindowMode: Bool, windows: [(id: CGWindowID, frame: NSRect)]) {
         view = OverlayView(frame: NSRect(origin: .zero, size: screen.frame.size))
@@ -96,6 +125,7 @@ final class OverlayView: NSView {
     var screenOrigin: NSPoint = .zero
     var mode: SelectMode = .area { didSet { needsDisplay = true } }
     var allowWindowMode = true
+    var picksRect = false
     var windows: [(id: CGWindowID, frame: NSRect)] = []
     weak var owner: OverlayWindow?
 
@@ -164,7 +194,8 @@ final class OverlayView: NSView {
         }
 
         if allowWindowMode {
-            let hint = mode == .area ? "Drag to select · Space: window · Esc: cancel" : "Click a window · Space: area · Esc: cancel"
+            let verb = picksRect ? "to record" : "to select"
+            let hint = mode == .area ? "Drag \(verb) · Space: window · Esc: cancel" : "Click a window \(verb) · Space: area · Esc: cancel"
             drawPill(hint, at: NSPoint(x: bounds.midX, y: 40), centered: true)
         }
     }
@@ -217,9 +248,11 @@ final class OverlayView: NSView {
                 start = nil; current = nil; needsDisplay = true
                 return
             }
+            if picksRect { owner?.onPick?(r); return }
             owner?.onFinish?(cropFrozen(r))
         case .window:
             guard let w = hoveredWindow else { return }
+            if picksRect { owner?.onPick?(w.rect); return }
             let s = scale, shadow = Prefs.shared.windowShadow
             let finish = owner?.onFinish
             // Taken now: an open menu closes as soon as SuperShot becomes active.

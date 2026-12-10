@@ -8,8 +8,13 @@ final class QuickAccess {
     static let shared = QuickAccess()
     private var cards: [QuickCard] = []
 
-    func show(_ shot: Shot, file: URL?) {
-        let card = QuickCard(shot: shot, file: file)
+    /// Card for a screen recording; `poster` is its first frame.
+    func showVideo(_ url: URL, poster: Shot) {
+        show(poster, file: url, video: true)
+    }
+
+    func show(_ shot: Shot, file: URL?, video: Bool = false) {
+        let card = QuickCard(shot: shot, file: file, video: video)
         card.onClose = { [weak self, weak card] in
             guard let self, let card else { return }
             card.orderOut(nil)
@@ -44,12 +49,14 @@ final class QuickCard: NSPanel {
     private(set) var shot: Shot
     private var file: URL?
     private let thumb: CardView
+    let isVideo: Bool
 
-    init(shot: Shot, file: URL?) {
+    init(shot: Shot, file: URL?, video: Bool = false) {
         self.shot = shot
         self.file = file
+        isVideo = video
         let size = QuickCard.size(for: shot)
-        thumb = CardView(frame: NSRect(origin: .zero, size: size))
+        thumb = CardView(frame: NSRect(origin: .zero, size: size), video: video)
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         level = .floating
@@ -77,10 +84,32 @@ final class QuickCard: NSPanel {
         return file
     }
 
-    func copy() { Output.copy(shot); Toast.show("Copied"); onClose?() }
+    func copy() {
+        if isVideo, let file {
+            // Apps like Slack and Finder take the file itself from the clipboard.
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([file as NSURL])
+            Toast.show("Copied video file")
+        } else {
+            Output.copy(shot)
+            Toast.show("Copied")
+        }
+        onClose?()
+    }
 
     func saveAs() {
         NSApp.activate(ignoringOtherApps: true)
+        if isVideo, let file {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [file.pathExtension == "gif" ? .gif : .mpeg4Movie]
+            panel.nameFieldStringValue = file.lastPathComponent
+            panel.directoryURL = Output.folder
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            try? FileManager.default.removeItem(at: url)
+            if (try? FileManager.default.copyItem(at: file, to: url)) != nil { Toast.show("Saved"); onClose?() }
+            else { Toast.show("Save failed") }
+            return
+        }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png, .jpeg]
         panel.nameFieldStringValue = file?.lastPathComponent ?? Output.fileName(for: shot)
@@ -91,7 +120,27 @@ final class QuickCard: NSPanel {
 
     func pin() { PinWindow.pin(shot); onClose?() }
 
+    /// Converts the recording to a GIF next to it and shows the GIF as a new card.
+    func exportGIF() {
+        guard let file else { return }
+        Toast.show("Making GIF…")
+        let poster = shot
+        Task { @MainActor in
+            if let gif = await VideoTools.gif(from: file) {
+                QuickAccess.shared.show(poster, file: gif, video: true)
+                Toast.show("GIF ready")
+            } else {
+                Toast.show("GIF export failed")
+            }
+        }
+    }
+
+    func open() {
+        if let file { NSWorkspace.shared.open(file) }
+    }
+
     func annotate() {
+        if isVideo { open(); return }
         Annotator.open(shot) { [weak self] edited in
             guard let self else { return }
             self.shot = edited
@@ -116,7 +165,10 @@ final class CardView: NSView, NSDraggingSource {
     private var buttons: [NSButton] = []
     private var downEvent: NSEvent?
 
-    override init(frame: NSRect) {
+    private let isVideo: Bool
+
+    init(frame: NSRect, video: Bool = false) {
+        isVideo = video
         super.init(frame: frame)
         wantsLayer = true
         layer?.cornerRadius = 10
@@ -126,9 +178,13 @@ final class CardView: NSView, NSDraggingSource {
         let d: CGFloat = 28, m: CGFloat = 7
         let close = makeButton("xmark", tip: "Close") { [weak self] in self?.card?.onClose?() }
         close.frame = NSRect(x: m, y: frame.height - d - m, width: d, height: d)
-        let pin = makeButton("pin.fill", tip: "Pin") { [weak self] in self?.card?.pin() }
+        let pin = video
+            ? makeButton("photo.stack", tip: "Export GIF") { [weak self] in self?.card?.exportGIF() }
+            : makeButton("pin.fill", tip: "Pin") { [weak self] in self?.card?.pin() }
         pin.frame = NSRect(x: frame.width - d - m, y: frame.height - d - m, width: d, height: d)
-        let edit = makeButton("pencil.tip", tip: "Annotate") { [weak self] in self?.card?.annotate() }
+        let edit = video
+            ? makeButton("play.fill", tip: "Play") { [weak self] in self?.card?.open() }
+            : makeButton("pencil.tip", tip: "Annotate") { [weak self] in self?.card?.annotate() }
         edit.frame = NSRect(x: frame.width - d - m, y: m, width: d, height: d)
         let finder = makeButton("folder.fill", tip: "Show in Finder") { [weak self] in self?.card?.showInFinder() }
         finder.frame = NSRect(x: m, y: m, width: d, height: d)
@@ -184,6 +240,11 @@ final class CardView: NSView, NSDraggingSource {
             let r = NSRect(x: bounds.midX - s.width * fit / 2, y: bounds.midY - s.height * fit / 2,
                            width: s.width * fit, height: s.height * fit)
             image.draw(in: r)
+        }
+        if isVideo && !hovering, let play = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Video")?
+            .withSymbolConfiguration(.init(pointSize: 34, weight: .regular).applying(.init(paletteColors: [.white, .black.withAlphaComponent(0.45)]))) {
+            let size = play.size
+            play.draw(in: NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2, width: size.width, height: size.height))
         }
         if hovering {
             NSColor.black.withAlphaComponent(0.45).setFill()

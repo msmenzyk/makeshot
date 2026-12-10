@@ -37,7 +37,7 @@ enum Output {
     }
 
     /// Two captures in the same second must not overwrite each other.
-    private static func uniqueURL(_ url: URL) -> URL {
+    static func uniqueURL(_ url: URL) -> URL {
         var candidate = url
         var n = 2
         let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension

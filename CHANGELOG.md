@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Screen recording to MP4 (⇧⌘5): pick an area or a window, red frame around it, stop button with a timer in the menu bar, GIF export from the card. Settings for cursor, Retina resolution and frame rate.
 - Capture an area, a window or the full screen with ⇧⌘ shortcuts, and OCR to the clipboard.
 - Quick Access cards after each capture: copy, save, drag, pin, annotate.
 - Annotate editor with selectable shapes, crop, pixelate and blur, spotlight and a gradient background.

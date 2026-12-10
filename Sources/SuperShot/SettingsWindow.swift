@@ -30,6 +30,7 @@ struct SettingsView: View {
             ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "command") }
             QuickAccessTab().tabItem { Label("Quick Access", systemImage: "square.stack") }
             ScreenshotsTab().tabItem { Label("Screenshots", systemImage: "camera") }
+            RecordingTab().tabItem { Label("Recording", systemImage: "record.circle") }
         }
         .padding(20)
         .frame(width: 560, height: 440)
@@ -167,6 +168,27 @@ private struct ScreenshotsTab: View {
             }
             Section("Window capture") {
                 Toggle("Include window shadow", isOn: Binding(get: { p.windowShadow }, set: { p.windowShadow = $0 }))
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct RecordingTab: View {
+    @EnvironmentObject var p: Prefs
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Show the cursor", isOn: Binding(get: { p.recordCursor }, set: { p.recordCursor = $0 }))
+                Toggle("Record at Retina resolution", isOn: Binding(get: { p.recordFullResolution }, set: { p.recordFullResolution = $0 }))
+                Picker("Frame rate", selection: Binding(get: { p.recordFPS }, set: { p.recordFPS = $0 })) {
+                    Text("30 fps").tag(30)
+                    Text("60 fps").tag(60)
+                }
+            } footer: {
+                Text("Videos are saved as MP4 in the screenshots folder. Retina resolution makes files about four times bigger. Use the GIF button on the card to make a GIF (15 fps, up to 800 px wide).")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
