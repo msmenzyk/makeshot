@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let i = args.firstIndex(of: "--annotate"), i + 1 < args.count {
             annotate(URL(fileURLWithPath: args[i + 1]))
         }
+        if args.contains("--about") { About.show() }
     }
 
     /// Menu bar version of the app icon: tilted brackets and a dashed selection.
@@ -111,6 +112,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let settings = item("Settings…", #selector(openSettings))
         settings.keyEquivalent = ","
         menu.addItem(settings)
+        menu.addItem(.separator())
+        menu.addItem(item("About SuperShot", #selector(showAbout)))
+        menu.addItem(item("Report a Problem…", #selector(reportProblem)))
+        menu.addItem(item("Contact Support…", #selector(contactSupport)))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit SuperShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -218,4 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() { SettingsWindow.show() }
+    @objc private func showAbout() { About.show() }
+    @objc private func reportProblem() { About.reportProblem() }
+    @objc private func contactSupport() { About.contact() }
 }
