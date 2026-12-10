@@ -64,6 +64,15 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         }
     }
 
+    var symbol: String {
+        switch self {
+        case .area: "rectangle.dashed"
+        case .window: "macwindow"
+        case .fullscreen: "display"
+        case .ocr: "text.viewfinder"
+        }
+    }
+
     var defaultCombo: KeyCombo {
         // Same layout as CleanShot X. The macOS screenshot shortcuts must be off for ⇧⌘3 and ⇧⌘4.
         let m = cmdKey | shiftKey

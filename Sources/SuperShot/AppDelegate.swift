@@ -38,6 +38,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             annotate(URL(fileURLWithPath: args[i + 1]))
         }
         if args.contains("--about") { About.show() }
+        if args.contains("--menu") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.statusItem.button?.performClick(nil) }
+        }
     }
 
     /// Menu bar version of the app icon: tilted brackets and a dashed selection.
@@ -99,31 +102,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 item.keyEquivalent = KeyCombo.keyName(c.key).lowercased()
                 item.keyEquivalentModifierMask = c.cocoaMods
             }
+            item.image = NSImage(systemSymbolName: a.symbol, accessibilityDescription: nil)
             item.representedObject = a.rawValue
             item.target = self
             menu.addItem(item)
         }
         menu.addItem(.separator())
-        menu.addItem(item("Pin Last Capture", #selector(pinLast)))
-        menu.addItem(item("Annotate Last Capture", #selector(annotateLast)))
-        menu.addItem(item("Annotate Image…", #selector(annotateFile)))
+        menu.addItem(item("Pin Last Capture", #selector(pinLast), symbol: "pin"))
+        menu.addItem(item("Annotate Last Capture", #selector(annotateLast), symbol: "pencil.tip.crop.circle"))
+        menu.addItem(item("Annotate Image…", #selector(annotateFile), symbol: "photo.badge.plus"))
         menu.addItem(.separator())
-        menu.addItem(item("Open Screenshots Folder", #selector(openFolder)))
-        let settings = item("Settings…", #selector(openSettings))
+        menu.addItem(item("Open Screenshots Folder", #selector(openFolder), symbol: "folder"))
+        let settings = item("Settings…", #selector(openSettings), symbol: "gearshape")
         settings.keyEquivalent = ","
         menu.addItem(settings)
         menu.addItem(.separator())
-        menu.addItem(item("About SuperShot", #selector(showAbout)))
-        menu.addItem(item("Report a Problem…", #selector(reportProblem)))
-        menu.addItem(item("Contact Support…", #selector(contactSupport)))
-        menu.addItem(item("Sponsor SuperShot…", #selector(donate)))
+        menu.addItem(item("About SuperShot", #selector(showAbout), symbol: "info.circle"))
+        menu.addItem(item("Report a Problem…", #selector(reportProblem), symbol: "exclamationmark.bubble"))
+        menu.addItem(item("Contact Support…", #selector(contactSupport), symbol: "envelope"))
+        menu.addItem(item("Sponsor SuperShot…", #selector(donate), symbol: "heart"))
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit SuperShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        let quit = NSMenuItem(title: "Quit SuperShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
+        menu.addItem(quit)
         statusItem.menu = menu
     }
 
-    private func item(_ title: String, _ sel: Selector) -> NSMenuItem {
+    private func item(_ title: String, _ sel: Selector, symbol: String) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+        i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         i.target = self
         return i
     }
