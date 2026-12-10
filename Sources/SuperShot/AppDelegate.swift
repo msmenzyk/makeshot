@@ -116,6 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item("About SuperShot", #selector(showAbout)))
         menu.addItem(item("Report a Problem…", #selector(reportProblem)))
         menu.addItem(item("Contact Support…", #selector(contactSupport)))
+        menu.addItem(item("Sponsor SuperShot…", #selector(donate)))
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit SuperShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -226,4 +227,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func showAbout() { About.show() }
     @objc private func reportProblem() { About.reportProblem() }
     @objc private func contactSupport() { About.contact() }
+    @objc private func donate() { About.donate() }
 }
