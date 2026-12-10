@@ -14,6 +14,12 @@ let package = Package(
                 .linkedFramework("Vision"),
                 .linkedFramework("Carbon"),
             ]
-        )
+        ),
+        .testTarget(
+            name: "SuperShotTests",
+            dependencies: ["SuperShot"],
+            path: "Tests/SuperShotTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
     ]
 )
