@@ -99,8 +99,8 @@ final class OverlayView: NSView {
     var windows: [(id: CGWindowID, frame: NSRect)] = []
     weak var owner: OverlayWindow?
 
-    private var start: NSPoint?
-    private var current: NSPoint?
+    var start: NSPoint? // internal for tests
+    var current: NSPoint?
     private var mouse: NSPoint?
     private var tracking: NSTrackingArea?
 
