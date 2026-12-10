@@ -9,6 +9,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 ## Features
 
 - Capture an area, a window (with shadow) or the full screen. The area overlay freezes the screen; Space switches to window mode. Open menus can be captured too.
+- Screen recording of an area or a window to MP4, with a red frame around it and a stop button with a timer in the menu bar. One click turns it into a GIF.
 - OCR: select an area and the text (Polish and English) goes to the clipboard.
 - Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder.
 - Pin a screenshot above all windows.
@@ -24,6 +25,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 | ⇧⌘W | Capture window |
 | ⇧⌘3 | Capture full screen |
 | ⇧⌘2 | Capture text (OCR) |
+| ⇧⌘5 | Start or stop a screen recording |
 
 Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screenshot shortcuts turned off (System Settings → Keyboard → Keyboard Shortcuts → Screenshots).
 

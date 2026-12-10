@@ -52,7 +52,7 @@ struct KeyCombo: Codable, Equatable {
 }
 
 enum HotKeyAction: String, CaseIterable, Identifiable {
-    case area, window, fullscreen, ocr
+    case area, window, fullscreen, ocr, record
     var id: String { rawValue }
 
     var title: String {
@@ -61,6 +61,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .window: "Capture Window"
         case .fullscreen: "Capture Full Screen"
         case .ocr: "Capture Text (OCR)"
+        case .record: "Record Screen"
         }
     }
 
@@ -70,6 +71,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .window: "macwindow"
         case .fullscreen: "display"
         case .ocr: "text.viewfinder"
+        case .record: "record.circle"
         }
     }
 
@@ -81,6 +83,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .window: return KeyCombo(key: kVK_ANSI_W, mods: m)
         case .fullscreen: return KeyCombo(key: kVK_ANSI_3, mods: m)
         case .ocr: return KeyCombo(key: kVK_ANSI_2, mods: m)
+        case .record: return KeyCombo(key: kVK_ANSI_5, mods: m)
         }
     }
 }
@@ -100,6 +103,7 @@ final class Prefs: ObservableObject {
             "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
+            "recordCursor": true, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
 
@@ -128,6 +132,11 @@ final class Prefs: ObservableObject {
     var windowShadow: Bool { get { d.bool(forKey: "windowShadow") } set { set(newValue, "windowShadow") } }
     var qaLeft: Bool { get { d.bool(forKey: "qaLeft") } set { set(newValue, "qaLeft") } }
     var qaCloseAfterDrag: Bool { get { d.bool(forKey: "qaCloseAfterDrag") } set { set(newValue, "qaCloseAfterDrag") } }
+    var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
+    /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
+    var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
+    var recordFPS: Int { get { d.integer(forKey: "recordFPS") } set { set(newValue, "recordFPS") } }
+
     /// Seconds before a Quick Access card closes by itself; 0 means never.
     var qaAutoClose: Int { get { d.integer(forKey: "qaAutoClose") } set { set(newValue, "qaAutoClose") } }
 
@@ -142,7 +151,7 @@ final class Prefs: ObservableObject {
     }
 
     /// File name from the template. Tokens: %y year, %m month, %d day, %H hour, %M minute, %S second.
-    func fileName(date: Date = Date(), retina: Bool) -> String {
+    func fileName(date: Date = Date(), retina: Bool, ext: String? = nil) -> String {
         var cal = Calendar(identifier: .gregorian)
         if utcTime { cal.timeZone = TimeZone(identifier: "UTC")! }
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
@@ -152,7 +161,7 @@ final class Prefs: ObservableObject {
                       "%H": two(c.hour), "%M": two(c.minute), "%S": two(c.second)]
         for (k, v) in tokens { name = name.replacingOccurrences(of: k, with: v) }
         name = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
-        return name + (retina && retinaSuffix ? "@2x" : "") + "." + (format == "jpg" ? "jpg" : "png")
+        return name + (retina && retinaSuffix ? "@2x" : "") + "." + (ext ?? (format == "jpg" ? "jpg" : "png"))
     }
 
     // MARK: Import from CleanShot X
@@ -173,6 +182,8 @@ final class Prefs: ObservableObject {
         if cs.object(forKey: "playSounds") != nil { playSounds = cs.bool(forKey: "playSounds"); done.append("sounds") }
         if cs.object(forKey: "popupOnLeftEdge") != nil { qaLeft = cs.bool(forKey: "popupOnLeftEdge") }
         if cs.object(forKey: "deletePopupAfterDragging") != nil { qaCloseAfterDrag = cs.bool(forKey: "deletePopupAfterDragging") }
+        if cs.object(forKey: "showCursorOnRecordings") != nil { recordCursor = cs.bool(forKey: "showCursorOnRecordings") }
+        if cs.object(forKey: "downscaleRetinaVideos") != nil { recordFullResolution = !cs.bool(forKey: "downscaleRetinaVideos") }
         // CleanShot after-capture actions: 0 show Quick Access, 1 copy, 2 save.
         if let actions = cs.array(forKey: "afterScreenshotActions") as? [Int] {
             afterQuickAccess = actions.contains(0)

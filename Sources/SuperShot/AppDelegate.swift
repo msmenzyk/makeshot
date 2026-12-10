@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         prefs.onChange = { [weak self] in self?.applyShortcuts() }
+        RecordingController.shared.onStateChange = { [weak self] on in self?.recordingChanged(on) }
         applyShortcuts()
         if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
 
@@ -38,6 +39,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             annotate(URL(fileURLWithPath: args[i + 1]))
         }
         if args.contains("--about") { About.show() }
+        // `--record-test <file.mp4>`: records 2 s of the main screen's top-left corner and makes a GIF next to it.
+        if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count, let screen = NSScreen.main {
+            let url = URL(fileURLWithPath: args[i + 1])
+            Task { @MainActor in
+                let rec = Recorder(url: url)
+                let ok = (try? await rec.start(screen: Capture.displayID(of: screen), scale: screen.backingScaleFactor,
+                                               rect: CGRect(x: 0, y: 0, width: 400, height: 300), options: .init())) != nil
+                NSLog("SuperShot: record test started=\(ok)")
+                try? await Task.sleep(for: .seconds(2))
+                let out = await rec.stop()
+                let gif = out != nil ? await VideoTools.gif(from: url) : nil
+                NSLog("SuperShot: record test video=\(out?.path ?? "nil") gif=\(gif?.path ?? "nil")")
+            }
+        }
         if args.contains("--menu") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.statusItem.button?.performClick(nil) }
         }
@@ -78,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .window: captureWindow()
         case .fullscreen: captureFullScreen()
         case .ocr: captureText()
+        case .record: RecordingController.shared.toggle()
         }
     }
 
@@ -134,6 +150,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         i.target = self
         return i
     }
+
+    // MARK: Recording state in the menu bar
+
+    private var recordTimer: Timer?
+
+    /// While recording, the menu bar item becomes a red stop button with the elapsed time.
+    private func recordingChanged(_ on: Bool) {
+        guard let button = statusItem.button else { return }
+        recordTimer?.invalidate()
+        recordTimer = nil
+        if on {
+            statusItem.menu = nil
+            let stop = NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop recording")?
+                .withSymbolConfiguration(.init(paletteColors: [.white, .systemRed]))
+            stop?.isTemplate = false
+            button.image = stop
+            button.imagePosition = .imageLeading
+            button.title = " 0:00"
+            button.target = self
+            button.action = #selector(stopRecording)
+            statusItem.length = NSStatusItem.variableLength
+            recordTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                MainActor.assumeIsolated { button.title = " " + RecordingController.shared.elapsed }
+            }
+            Toast.show("Recording. Click ⏹ in the menu bar or press the shortcut again to stop.")
+        } else {
+            button.image = AppDelegate.menuBarGlyph()
+            button.title = ""
+            button.action = nil
+            statusItem.length = NSStatusItem.squareLength
+            buildMenu()
+        }
+    }
+
+    @objc private func stopRecording() { RecordingController.shared.stop() }
 
     @objc private func runAction(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let a = HotKeyAction(rawValue: raw) else { return }
