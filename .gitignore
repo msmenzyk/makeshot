@@ -4,3 +4,8 @@ build/
 .swiftpm/
 *.xcodeproj/
 xcuserdata/
+.env
+.env.*
+*.log
+.idea/
+.vscode/

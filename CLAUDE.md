@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-SuperShot: a personal macOS screenshot tool in the spirit of CleanShot X. Swift 6 toolchain (language mode 5), AppKit plus SwiftUI for Settings, ScreenCaptureKit, Vision. No third-party dependencies.
+SuperShot: an open source macOS screenshot tool (capture, annotate, pin, OCR). Swift 6 toolchain (language mode 5), AppKit plus SwiftUI for Settings, ScreenCaptureKit, Vision. No third-party dependencies.
 
 ## Build, run, test
 

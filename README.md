@@ -1,15 +1,19 @@
 # SuperShot
 
-A personal screenshot tool for macOS, in the spirit of CleanShot X. Native Swift, ScreenCaptureKit and Vision, no dependencies.
+A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. Native Swift, ScreenCaptureKit and Vision, no dependencies.
+
+[![CI](https://github.com/msmenzyk/supershot/actions/workflows/ci.yml/badge.svg)](https://github.com/msmenzyk/supershot/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-5BB7E2)](https://github.com/sponsors/msmenzyk)
 
 ## Features
 
-- Capture an area, a window (with shadow) or the full screen. The area overlay freezes the screen; Space switches to window mode.
+- Capture an area, a window (with shadow) or the full screen. The area overlay freezes the screen; Space switches to window mode. Open menus can be captured too.
 - OCR: select an area and the text (Polish and English) goes to the clipboard.
 - Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder.
 - Pin a screenshot above all windows.
-- Annotate editor: select, move and resize shapes; arrow, line, rectangle, ellipse, pencil, text, counter, highlighter, pixelate or blur, spotlight, crop, and a gradient background with padding. Undo and redo, zoom, drag out.
-- Settings modelled on CleanShot X, with an import of your CleanShot X settings.
+- Annotate editor: select, move and resize shapes; arrow, line, rectangle, ellipse, pencil, text, counter, highlighter, pixelate or blur, spotlight, crop, and a gradient background with padding. Undo and redo, zoom, drag out. Opens any image file too.
+- Settings for the folder, file name, after-capture actions and shortcuts, with an import of your CleanShot X settings.
 - Opens at login.
 
 ## Shortcuts
@@ -23,21 +27,60 @@ A personal screenshot tool for macOS, in the spirit of CleanShot X. Native Swift
 
 Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screenshot shortcuts turned off (System Settings → Keyboard → Keyboard Shortcuts → Screenshots).
 
-## Build
+## Quick Start
 
-Needs Xcode 26 and an Apple Development signing identity. A stable signature keeps the Screen Recording permission across rebuilds.
+There is no signed download yet, so build it from source.
+
+### Prerequisites
+
+- macOS 15 or later
+- Xcode 16 or later (Swift 6 toolchain)
+
+### Build and run
 
 ```sh
-make run      # build, sign, install to ~/Applications and start
+git clone https://github.com/msmenzyk/supershot.git
+cd supershot
+make run
+```
+
+`make run` builds the app, signs it, installs it to `~/Applications` and starts it. On the first capture macOS asks for Screen Recording permission: allow **SuperShot** in System Settings → Privacy & Security → Screen & System Audio Recording, then open SuperShot again.
+
+The Makefile signs with your "Apple Development" identity, so the permission survives rebuilds. Without one, sign ad hoc: `make run IDENTITY=-` (macOS will then ask for the permission again after each build).
+
+## Development
+
+```sh
+swift test    # editor, export and selection tests, no screen permission needed
 make icon     # re-render Resources/AppIcon.icns from scripts/make-icon.swift
+open ~/Applications/SuperShot.app --args --annotate path/to/image.png   # open an image in the editor
 ```
 
-Open an image straight in the editor:
+[CLAUDE.md](CLAUDE.md) describes the code layout and conventions.
 
-```sh
-open ~/Applications/SuperShot.app --args --annotate path/to/image.png
-```
+## Contributing
+
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) before you open a pull request.
+
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
+
+## Support the project
+
+If SuperShot saves you time, you can [sponsor it on GitHub](https://github.com/sponsors/msmenzyk).
 
 ## License
 
-MIT © Mariusz Smenżyk · [mtl.dev](https://mtl.dev)
+MIT, see [LICENSE](LICENSE). SuperShot is not affiliated with CleanShot X or its makers.
+
+---
+
+<div align="center">
+  Made by <a href="https://mtl.dev">Mariusz Smenżyk · mtl.dev</a> (MTL = Make Test Launch)<br>
+  <a href="https://mtl.dev">Website</a>
+  <span> | </span>
+  <a href="https://github.com/msmenzyk">GitHub</a>
+  <span> | </span>
+  <a href="mailto:mariusz@mtl.dev">Let's talk</a>
+</div>
