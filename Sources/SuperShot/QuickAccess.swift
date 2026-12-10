@@ -120,6 +120,12 @@ final class QuickCard: NSPanel {
 
     func pin() { PinWindow.pin(shot); onClose?() }
 
+    /// Classic macOS share menu (AirDrop, Mail, Messages, Notes and apps with a share extension).
+    func share(from view: NSView) {
+        guard let url = fileForDrag() else { return }
+        NSSharingServicePicker(items: [url]).show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+    }
+
     /// Converts the recording to a GIF next to it and shows the GIF as a new card.
     func exportGIF() {
         guard let file else { return }
@@ -190,9 +196,12 @@ final class CardView: NSView, NSDraggingSource {
         finder.frame = NSRect(x: m, y: m, width: d, height: d)
         let copy = makeTextButton("Copy") { [weak self] in self?.card?.copy() }
         let save = makeTextButton("Save as…") { [weak self] in self?.card?.saveAs() }
-        copy.frame = NSRect(x: frame.midX - 52, y: frame.midY + 3, width: 104, height: 28)
-        save.frame = NSRect(x: frame.midX - 52, y: frame.midY - 31, width: 104, height: 28)
-        buttons = [close, pin, edit, finder, copy, save]
+        let share = makeTextButton("Share…") {}
+        (share as? ActionButton)?.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
+        copy.frame = NSRect(x: frame.midX - 52, y: frame.midY + 17, width: 104, height: 26)
+        save.frame = NSRect(x: frame.midX - 52, y: frame.midY - 13, width: 104, height: 26)
+        share.frame = NSRect(x: frame.midX - 52, y: frame.midY - 43, width: 104, height: 26)
+        buttons = [close, pin, edit, finder, copy, save, share]
         buttons.forEach { $0.isHidden = true; addSubview($0) }
     }
 
@@ -287,5 +296,10 @@ final class ActionButton: NSButton {
         self.action = #selector(fire)
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc private func fire() { handler() }
+    /// For actions that need the button itself, such as anchoring a share menu.
+    var onClickWithSender: ((NSButton) -> Void)?
+    @objc private func fire() {
+        handler()
+        onClickWithSender?(self)
+    }
 }
