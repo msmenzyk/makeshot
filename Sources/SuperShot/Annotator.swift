@@ -1,0 +1,578 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// Annotate editor window: tools in the title bar, a style bar at the bottom, a zoomable canvas in between.
+@MainActor
+final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, CanvasDelegate {
+    private static var open: [Annotator] = []
+
+    private let shot: Shot
+    private let onDone: (Shot) -> Void
+    private let canvas: AnnotateCanvas
+    private let scroll = NSScrollView()
+    private let bar = StyleBar()
+    private var toolControl: NSSegmentedControl!
+    private var undoButton: NSButton!
+    private var redoButton: NSButton!
+    private var finishing = false
+
+    // Tools shown in the toolbar, in order. Background sits apart at the end.
+    private let tools: [Tool] = [.select, .arrow, .line, .rect, .ellipse, .pencil, .text, .counter,
+                                 .highlight, .pixelate, .spotlight, .crop, .background]
+
+    static func open(_ shot: Shot, onDone: @escaping (Shot) -> Void) {
+        let a = Annotator(shot: shot, onDone: onDone)
+        open.append(a)
+        NSApp.activate(ignoringOtherApps: true)
+        a.window?.makeKeyAndOrderFront(nil)
+        a.window?.makeFirstResponder(a.canvas)
+        a.zoomToFit()
+    }
+
+    private init(shot: Shot, onDone: @escaping (Shot) -> Void) {
+        self.shot = shot
+        self.onDone = onDone
+        canvas = AnnotateCanvas(shot: shot)
+
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
+        let vf = screen.visibleFrame
+        let chrome: CGFloat = 52 + 48 // toolbar and style bar
+        let fit = min(1, vf.width * 0.85 / shot.pointSize.width, (vf.height * 0.85 - chrome) / shot.pointSize.height)
+        let w = max(1120, shot.pointSize.width * fit + 80), h = max(560, shot.pointSize.height * fit + chrome + 80)
+        let window = NSWindow(contentRect: NSRect(x: vf.midX - w / 2, y: vf.midY - h / 2, width: min(w, vf.width), height: min(h, vf.height)),
+                              styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.title = "Annotate"
+        window.titleVisibility = .hidden
+        window.toolbarStyle = .unified
+        window.isReleasedWhenClosed = false
+        window.minSize = NSSize(width: 1060, height: 420)
+        super.init(window: window)
+        window.delegate = self
+        canvas.delegate = self
+        buildToolbar(window)
+        buildContent(window)
+        select(tool: .arrow)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: Layout
+
+    private func buildContent(_ window: NSWindow) {
+        let root = NSView()
+        let barHeight: CGFloat = 48
+
+        scroll.contentView = CenteringClipView()
+        scroll.documentView = canvas
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.allowsMagnification = true
+        scroll.minMagnification = 0.05
+        scroll.maxMagnification = 8
+        scroll.drawsBackground = true
+        scroll.backgroundColor = NSColor(white: 0.12, alpha: 1)
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        NotificationCenter.default.addObserver(forName: NSScrollView.didEndLiveMagnifyNotification, object: scroll, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshZoomLabel() }
+        }
+
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        bar.owner = self
+        root.addSubview(scroll)
+        root.addSubview(bar)
+        NSLayoutConstraint.activate([
+            scroll.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
+            scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bar.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            bar.heightAnchor.constraint(equalToConstant: barHeight),
+        ])
+        window.contentView = root
+    }
+
+    // MARK: Toolbar
+
+    private enum Item {
+        static let tools = NSToolbarItem.Identifier("tools")
+        static let undo = NSToolbarItem.Identifier("undo")
+        static let drag = NSToolbarItem.Identifier("drag")
+        static let actions = NSToolbarItem.Identifier("actions")
+    }
+
+    private func buildToolbar(_ window: NSWindow) {
+        let tb = NSToolbar(identifier: "annotate")
+        tb.delegate = self
+        tb.displayMode = .iconOnly
+        tb.allowsUserCustomization = false
+        window.toolbar = tb
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [Item.undo, .flexibleSpace, Item.tools, .flexibleSpace, Item.drag, Item.actions]
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarDefaultItemIdentifiers(toolbar)
+    }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        let item = NSToolbarItem(itemIdentifier: id)
+        switch id {
+        case Item.tools:
+            let images = tools.map { NSImage(systemSymbolName: $0.symbol, accessibilityDescription: $0.name)! }
+            let c = NSSegmentedControl(images: images, trackingMode: .selectOne, target: self, action: #selector(toolClicked))
+            c.segmentStyle = .separated
+            for (i, t) in tools.enumerated() {
+                c.setToolTip("\(t.name)  \(t.key.uppercased())", forSegment: i)
+                c.setWidth(28, forSegment: i)
+            }
+            toolControl = c
+            item.view = c
+            item.visibilityPriority = .high
+        case Item.undo:
+            undoButton = iconButton("arrow.uturn.backward", tip: "Undo  ⌘Z") { [weak self] in self?.canvas.undo() }
+            redoButton = iconButton("arrow.uturn.forward", tip: "Redo  ⇧⌘Z") { [weak self] in self?.canvas.redo() }
+            item.view = NSStackView(views: [undoButton, redoButton])
+        case Item.drag:
+            let d = DragOutView { [weak self] in self?.exportFile() }
+            d.toolTip = "Drag the result into any app"
+            item.view = d
+        case Item.actions:
+            let copy = textButton("Copy") { [weak self] in self?.copyResult() }
+            let save = textButton("Save as…") { [weak self] in self?.saveAs() }
+            let done = textButton("Done") { [weak self] in self?.finish() }
+            done.bezelColor = .controlAccentColor
+            done.toolTip = "Save and close  ↩"
+            item.view = NSStackView(views: [copy, save, done])
+            item.visibilityPriority = .user
+        default:
+            return nil
+        }
+        return item
+    }
+
+    private func iconButton(_ symbol: String, tip: String, action: @escaping () -> Void) -> NSButton {
+        let b = ActionButton(action: action)
+        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)
+        b.bezelStyle = .texturedRounded
+        b.toolTip = tip
+        return b
+    }
+
+    private func textButton(_ title: String, action: @escaping () -> Void) -> NSButton {
+        let b = ActionButton(action: action)
+        b.title = title
+        b.bezelStyle = .rounded
+        return b
+    }
+
+    @objc private func toolClicked() {
+        select(tool: tools[toolControl.selectedSegment])
+    }
+
+    func select(tool: Tool) {
+        if tool == .background && !canvas.state.bg.enabled {
+            canvas.updateBackground(key: "enable") { $0.enabled = true }
+        }
+        canvas.tool = tool
+        toolControl?.selectedSegment = tools.firstIndex(of: tool) ?? 0
+        bar.refresh()
+        if tool == .crop || tool == .background { zoomToFit() }
+    }
+
+    // MARK: Zoom
+
+    private func zoomToFit() {
+        scroll.layoutSubtreeIfNeeded()
+        let clip = scroll.contentView.bounds.size
+        let avail = NSSize(width: scroll.frame.width - 60, height: scroll.frame.height - 60)
+        let doc = canvas.frame.size
+        guard doc.width > 0, doc.height > 0, clip.width > 0 else { return }
+        let m = min(1, avail.width / doc.width, avail.height / doc.height)
+        scroll.setMagnification(m, centeredAt: NSPoint(x: doc.width / 2, y: doc.height / 2))
+        refreshZoomLabel()
+    }
+
+    private func zoom(by factor: CGFloat) {
+        let doc = canvas.frame.size
+        scroll.setMagnification(scroll.magnification * factor, centeredAt: NSPoint(x: doc.width / 2, y: doc.height / 2))
+        refreshZoomLabel()
+    }
+
+    func refreshZoomLabel() {
+        bar.zoomLabel.stringValue = "\(Int((scroll.magnification * 100).rounded()))%"
+        canvas.needsDisplay = true
+    }
+
+    // MARK: Results
+
+    private func result() -> Shot? {
+        canvas.commitText()
+        guard let img = Renderer.export(shot.image, state: canvas.state, scale: shot.scale) else { return nil }
+        return Shot(image: img, scale: shot.scale)
+    }
+
+    private func copyResult() {
+        guard let r = result() else { return }
+        Output.copy(r)
+        Toast.show("Copied")
+    }
+
+    private func exportFile() -> URL? {
+        guard let r = result() else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(Output.fileName(for: r))
+        return Output.save(r, to: url)
+    }
+
+    private func saveAs() {
+        guard let window, let r = result() else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png, .jpeg]
+        panel.nameFieldStringValue = Output.fileName(for: r)
+        panel.directoryURL = Output.folder
+        panel.beginSheetModal(for: window) { resp in
+            guard resp == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated { if Output.save(r, to: url) != nil { Toast.show("Saved") } }
+        }
+    }
+
+    private func finish() {
+        guard let r = result() else { return }
+        onDone(r)
+        finishing = true
+        window?.close()
+    }
+
+    // MARK: Window
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        canvas.commitText()
+        guard canvas.isDirty, !finishing else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Keep your changes?"
+        alert.informativeText = "Done saves the edited image and copies it to the clipboard."
+        alert.addButton(withTitle: "Done")
+        alert.addButton(withTitle: "Discard")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: sender) { [weak self] resp in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                switch resp {
+                case .alertFirstButtonReturn: self.finish()
+                case .alertSecondButtonReturn: self.finishing = true; sender.close()
+                default: break
+                }
+            }
+        }
+        return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        Annotator.open.removeAll { $0 === self }
+    }
+
+    // MARK: CanvasDelegate
+
+    func canvasChanged() {
+        undoButton?.isEnabled = !canvas.undoStack.isEmpty
+        redoButton?.isEnabled = !canvas.redoStack.isEmpty
+        bar.refresh()
+    }
+
+    func canvasSelectionChanged() { bar.refresh() }
+    func canvasRequestsTool(_ tool: Tool) { select(tool: tool) }
+    func canvasRequestsDone() { finish() }
+    func canvasRequestsCopy() { copyResult() }
+    func canvasRequestsClose() { window?.performClose(nil) }
+
+    func canvasRequestsZoom(_ command: String) {
+        switch command {
+        case "+", "=": zoom(by: 1.25)
+        case "-": zoom(by: 0.8)
+        case "0": zoomToFit()
+        default:
+            scroll.setMagnification(1, centeredAt: NSPoint(x: canvas.frame.midX, y: canvas.frame.midY))
+            refreshZoomLabel()
+        }
+    }
+
+    // MARK: Style bar hooks
+
+    var currentCanvas: AnnotateCanvas { canvas }
+    func zoomCommand(_ c: String) { canvasRequestsZoom(c) }
+}
+
+/// Keeps the document centred when it is smaller than the visible area.
+final class CenteringClipView: NSClipView {
+    override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+        var r = super.constrainBoundsRect(proposedBounds)
+        guard let doc = documentView else { return r }
+        if r.width > doc.frame.width { r.origin.x = (doc.frame.width - r.width) / 2 }
+        if r.height > doc.frame.height { r.origin.y = (doc.frame.height - r.height) / 2 }
+        return r
+    }
+}
+
+/// Toolbar handle: drag it to drop the edited image as a PNG file into any app.
+final class DragOutView: NSView, NSDraggingSource {
+    private let makeFile: () -> URL?
+    private let icon = NSImageView()
+
+    init(makeFile: @escaping () -> URL?) {
+        self.makeFile = makeFile
+        super.init(frame: NSRect(x: 0, y: 0, width: 34, height: 28))
+        icon.image = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: "Drag out")
+        icon.frame = bounds.insetBy(dx: 6, dy: 4)
+        icon.contentTintColor = .secondaryLabelColor
+        addSubview(icon)
+        widthAnchor.constraint(equalToConstant: 34).isActive = true
+        heightAnchor.constraint(equalToConstant: 28).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let url = makeFile() else { return }
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        item.setDraggingFrame(bounds, contents: NSImage(contentsOf: url))
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
+}
+
+/// Round colour swatch with a ring when selected.
+final class SwatchButton: NSButton {
+    var swatch: NSColor = .red { didSet { needsDisplay = true } }
+    var gradient: [NSColor]? { didSet { needsDisplay = true } }
+    var isOn = false { didSet { needsDisplay = true } }
+    private let handler: () -> Void
+
+    init(size: CGFloat = 20, action: @escaping () -> Void) {
+        handler = action
+        super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
+        isBordered = false
+        title = ""
+        target = self
+        self.action = #selector(fire)
+        widthAnchor.constraint(equalToConstant: size).isActive = true
+        heightAnchor.constraint(equalToConstant: size).isActive = true
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func fire() { handler() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 3, dy: 3)
+        let path = NSBezierPath(ovalIn: r)
+        if let gradient, let g = NSGradient(colors: gradient) {
+            g.draw(in: path, angle: -45)
+        } else {
+            swatch.setFill()
+            path.fill()
+        }
+        NSColor.separatorColor.setStroke()
+        path.lineWidth = 1
+        path.stroke()
+        if isOn {
+            let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 0.75, dy: 0.75))
+            ring.lineWidth = 1.5
+            NSColor.controlAccentColor.setStroke()
+            ring.stroke()
+        }
+    }
+}
+
+/// Bottom bar: shows only the settings that matter for the current tool or the selected shape.
+@MainActor
+final class StyleBar: NSView {
+    weak var owner: Annotator?
+    let zoomLabel = NSTextField(labelWithString: "100%")
+
+    private var swatches: [SwatchButton] = []
+    private let customColor = NSColorWell(style: .minimal)
+    private let sizeControl = NSSegmentedControl(labels: ["S", "M", "L"], trackingMode: .selectOne, target: nil, action: nil)
+    private let fillControl = NSSegmentedControl(labels: ["Outline", "Filled"], trackingMode: .selectOne, target: nil, action: nil)
+    private let textStyleControl = NSSegmentedControl(labels: ["Outline", "Box", "Plain"], trackingMode: .selectOne, target: nil, action: nil)
+    private let blurControl = NSSegmentedControl(labels: ["Pixelate", "Blur"], trackingMode: .selectOne, target: nil, action: nil)
+    private let hint = NSTextField(labelWithString: "")
+
+    private var colorGroup: NSStackView!
+    private var cropGroup: NSStackView!
+    private var bgGroup: NSStackView!
+    private var bgSwatches: [SwatchButton] = []
+    private let bgToggle = NSButton(checkboxWithTitle: "Background", target: nil, action: nil)
+    private let padding = NSSlider(value: 56, minValue: 0, maxValue: 160, target: nil, action: nil)
+    private let radius = NSSlider(value: 10, minValue: 0, maxValue: 32, target: nil, action: nil)
+    private let shadowToggle = NSButton(checkboxWithTitle: "Shadow", target: nil, action: nil)
+
+    private var canvas: AnnotateCanvas? { owner?.currentCanvas }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+
+        for c in Palette.colors {
+            let s = SwatchButton { [weak self] in self?.pickColor(c) }
+            s.swatch = c
+            swatches.append(s)
+        }
+        customColor.target = self
+        customColor.action = #selector(customColorChanged)
+        customColor.toolTip = "Custom colour"
+        colorGroup = NSStackView(views: swatches + [customColor])
+        colorGroup.spacing = 4
+
+        for c in [sizeControl, fillControl, textStyleControl, blurControl] {
+            c.target = self
+            c.action = #selector(segmentChanged(_:))
+            c.controlSize = .regular
+        }
+        sizeControl.setToolTip("Line and text size", forSegment: 0)
+
+        let reset = ActionButton { [weak self] in self?.canvas?.resetCrop() }
+        reset.title = "Reset crop"
+        reset.bezelStyle = .rounded
+        let apply = ActionButton { [weak self] in self?.owner?.select(tool: .select) }
+        apply.title = "Apply"
+        apply.bezelStyle = .rounded
+        cropGroup = NSStackView(views: [reset, apply])
+
+        for (i, preset) in Palette.backgrounds.enumerated() {
+            let s = SwatchButton(size: 24) { [weak self] in
+                self?.canvas?.updateBackground(key: "preset") { $0.preset = i; $0.enabled = true }
+                self?.refresh()
+            }
+            s.gradient = preset.colors
+            s.toolTip = preset.name
+            bgSwatches.append(s)
+        }
+        for c in [bgToggle, shadowToggle] { c.target = self; c.action = #selector(bgChanged(_:)) }
+        for s in [padding, radius] {
+            s.target = self
+            s.action = #selector(bgChanged(_:))
+            s.isContinuous = true
+            s.widthAnchor.constraint(equalToConstant: 110).isActive = true
+        }
+        padding.toolTip = "Padding"
+        radius.toolTip = "Corner radius"
+        bgGroup = NSStackView(views: [bgToggle] + bgSwatches + [label("Padding"), padding, label("Corners"), radius, shadowToggle])
+        bgGroup.spacing = 6
+
+        hint.textColor = .secondaryLabelColor
+        hint.font = .systemFont(ofSize: 12)
+        zoomLabel.textColor = .secondaryLabelColor
+        zoomLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        let zoomOut = ActionButton { [weak self] in self?.owner?.zoomCommand("-") }
+        zoomOut.image = NSImage(systemSymbolName: "minus.magnifyingglass", accessibilityDescription: "Zoom out")
+        zoomOut.isBordered = false
+        let zoomIn = ActionButton { [weak self] in self?.owner?.zoomCommand("+") }
+        zoomIn.image = NSImage(systemSymbolName: "plus.magnifyingglass", accessibilityDescription: "Zoom in")
+        zoomIn.isBordered = false
+        let fit = ActionButton { [weak self] in self?.owner?.zoomCommand("0") }
+        fit.image = NSImage(systemSymbolName: "arrow.up.left.and.down.right.magnifyingglass", accessibilityDescription: "Fit")
+        fit.isBordered = false
+        fit.toolTip = "Fit  ⌘0"
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let stack = NSStackView(views: [colorGroup, sizeControl, fillControl, textStyleControl, blurControl, cropGroup, bgGroup, hint,
+                                        spacer, zoomOut, zoomLabel, zoomIn, fit])
+        stack.spacing = 14
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        let line = NSBox()
+        line.boxType = .separator
+        line.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(line)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            line.topAnchor.constraint(equalTo: topAnchor),
+            line.leadingAnchor.constraint(equalTo: leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func label(_ s: String) -> NSTextField {
+        let l = NSTextField(labelWithString: s)
+        l.textColor = .secondaryLabelColor
+        l.font = .systemFont(ofSize: 12)
+        return l
+    }
+
+    /// Shows the controls for the selected shape, or for the current tool when nothing is selected.
+    func refresh() {
+        guard let canvas else { return }
+        let ctx = canvas.selected?.tool ?? canvas.tool
+        let st = canvas.style
+        colorGroup.isHidden = !ctx.usesColor
+        sizeControl.isHidden = !ctx.usesSize
+        fillControl.isHidden = !(ctx == .rect || ctx == .ellipse)
+        textStyleControl.isHidden = ctx != .text
+        blurControl.isHidden = ctx != .pixelate
+        cropGroup.isHidden = ctx != .crop
+        bgGroup.isHidden = ctx != .background
+
+        swatches.forEach { $0.isOn = $0.swatch == st.color }
+        sizeControl.selectedSegment = st.size
+        fillControl.selectedSegment = st.filled ? 1 : 0
+        textStyleControl.selectedSegment = st.textStyle
+        blurControl.selectedSegment = st.blur ? 1 : 0
+
+        let bg = canvas.state.bg
+        bgToggle.state = bg.enabled ? .on : .off
+        bgSwatches.enumerated().forEach { $1.isOn = bg.enabled && $0 == bg.preset }
+        padding.doubleValue = bg.padding
+        radius.doubleValue = bg.radius
+        shadowToggle.state = bg.shadow ? .on : .off
+
+        switch ctx {
+        case .select: hint.stringValue = canvas.selected == nil ? "Click a shape to select it. Del removes, ⌘D duplicates." : ""
+        case .crop: hint.stringValue = "Drag to crop, pull the handles to adjust, ↩ to apply"
+        case .spotlight: hint.stringValue = "Drag to light up an area, the rest goes dark"
+        case .pencil: hint.stringValue = ""
+        default: hint.stringValue = ""
+        }
+    }
+
+    private func pickColor(_ c: NSColor) {
+        canvas?.applyStyle(key: "color") { $0.color = c }
+        refresh()
+    }
+
+    @objc private func customColorChanged() { pickColor(customColor.color) }
+
+    @objc private func segmentChanged(_ sender: NSSegmentedControl) {
+        let i = sender.selectedSegment
+        switch sender {
+        case sizeControl: canvas?.applyStyle(key: "size") { $0.size = i }
+        case fillControl: canvas?.applyStyle(key: "fill") { $0.filled = i == 1 }
+        case textStyleControl: canvas?.applyStyle(key: "text") { $0.textStyle = i }
+        default: canvas?.applyStyle(key: "blur") { $0.blur = i == 1 }
+        }
+        refresh()
+    }
+
+    @objc private func bgChanged(_ sender: NSControl) {
+        switch sender {
+        case bgToggle: canvas?.updateBackground(key: "enable") { $0.enabled = bgToggle.state == .on }
+        case shadowToggle: canvas?.updateBackground(key: "shadow") { $0.shadow = shadowToggle.state == .on }
+        case padding: canvas?.updateBackground(key: "padding") { $0.padding = padding.doubleValue.rounded() }
+        default: canvas?.updateBackground(key: "radius") { $0.radius = radius.doubleValue.rounded() }
+        }
+    }
+}

@@ -1,0 +1,187 @@
+import AppKit
+import Carbon.HIToolbox
+
+struct KeyCombo: Codable, Equatable {
+    var key: Int
+    var mods: Int // Carbon modifier mask (cmdKey, shiftKey, optionKey, controlKey)
+
+    var label: String {
+        var s = ""
+        if mods & controlKey != 0 { s += "⌃" }
+        if mods & optionKey != 0 { s += "⌥" }
+        if mods & shiftKey != 0 { s += "⇧" }
+        if mods & cmdKey != 0 { s += "⌘" }
+        return s + KeyCombo.keyName(key)
+    }
+
+    static func keyName(_ code: Int) -> String {
+        let special: [Int: String] = [kVK_Space: "Space", kVK_Return: "↩", kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3",
+                                      kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6", kVK_F7: "F7", kVK_F8: "F8"]
+        if let s = special[code] { return s }
+        let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource().takeRetainedValue()
+        guard let ptr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return "?" }
+        let data = Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue() as Data
+        var dead: UInt32 = 0
+        var chars = [UniChar](repeating: 0, count: 4)
+        var len = 0
+        data.withUnsafeBytes { raw in
+            let layout = raw.bindMemory(to: UCKeyboardLayout.self).baseAddress!
+            UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDisplay), 0, UInt32(LMGetKbdType()),
+                           OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &len, &chars)
+        }
+        return String(utf16CodeUnits: chars, count: len).uppercased()
+    }
+
+    static func carbonMods(_ flags: NSEvent.ModifierFlags) -> Int {
+        var m = 0
+        if flags.contains(.command) { m |= cmdKey }
+        if flags.contains(.shift) { m |= shiftKey }
+        if flags.contains(.option) { m |= optionKey }
+        if flags.contains(.control) { m |= controlKey }
+        return m
+    }
+
+    var cocoaMods: NSEvent.ModifierFlags {
+        var f: NSEvent.ModifierFlags = []
+        if mods & cmdKey != 0 { f.insert(.command) }
+        if mods & shiftKey != 0 { f.insert(.shift) }
+        if mods & optionKey != 0 { f.insert(.option) }
+        if mods & controlKey != 0 { f.insert(.control) }
+        return f
+    }
+}
+
+enum HotKeyAction: String, CaseIterable, Identifiable {
+    case area, window, fullscreen, ocr
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .area: "Capture Area"
+        case .window: "Capture Window"
+        case .fullscreen: "Capture Full Screen"
+        case .ocr: "Capture Text (OCR)"
+        }
+    }
+
+    var defaultCombo: KeyCombo {
+        // Same layout as CleanShot X. The macOS screenshot shortcuts must be off for ⇧⌘3 and ⇧⌘4.
+        let m = cmdKey | shiftKey
+        switch self {
+        case .area: return KeyCombo(key: kVK_ANSI_4, mods: m)
+        case .window: return KeyCombo(key: kVK_ANSI_W, mods: m)
+        case .fullscreen: return KeyCombo(key: kVK_ANSI_3, mods: m)
+        case .ocr: return KeyCombo(key: kVK_ANSI_2, mods: m)
+        }
+    }
+}
+
+/// All user settings, stored in UserDefaults (domain dev.mtl.supershot).
+@MainActor
+final class Prefs: ObservableObject {
+    static let shared = Prefs()
+    private let d = UserDefaults.standard
+
+    /// Fires after any change, so the app can re-register shortcuts.
+    var onChange: (() -> Void)?
+
+    private init() {
+        d.register(defaults: [
+            "afterQuickAccess": true, "afterCopy": true, "afterSave": true,
+            "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
+            "utcTime": false, "retinaSuffix": false, "windowShadow": true,
+            "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
+        ])
+    }
+
+    private func set(_ value: Any?, _ key: String) {
+        objectWillChange.send()
+        d.set(value, forKey: key)
+        onChange?()
+    }
+
+    var saveFolder: URL {
+        get {
+            d.string(forKey: "saveFolder").map { URL(fileURLWithPath: $0) }
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/SuperShot")
+        }
+        set { set(newValue.path, "saveFolder") }
+    }
+
+    var afterQuickAccess: Bool { get { d.bool(forKey: "afterQuickAccess") } set { set(newValue, "afterQuickAccess") } }
+    var afterCopy: Bool { get { d.bool(forKey: "afterCopy") } set { set(newValue, "afterCopy") } }
+    var afterSave: Bool { get { d.bool(forKey: "afterSave") } set { set(newValue, "afterSave") } }
+    var playSounds: Bool { get { d.bool(forKey: "playSounds") } set { set(newValue, "playSounds") } }
+    var format: String { get { d.string(forKey: "format") ?? "png" } set { set(newValue, "format") } }
+    var nameTemplate: String { get { d.string(forKey: "nameTemplate") ?? "" } set { set(newValue, "nameTemplate") } }
+    var utcTime: Bool { get { d.bool(forKey: "utcTime") } set { set(newValue, "utcTime") } }
+    var retinaSuffix: Bool { get { d.bool(forKey: "retinaSuffix") } set { set(newValue, "retinaSuffix") } }
+    var windowShadow: Bool { get { d.bool(forKey: "windowShadow") } set { set(newValue, "windowShadow") } }
+    var qaLeft: Bool { get { d.bool(forKey: "qaLeft") } set { set(newValue, "qaLeft") } }
+    var qaCloseAfterDrag: Bool { get { d.bool(forKey: "qaCloseAfterDrag") } set { set(newValue, "qaCloseAfterDrag") } }
+    /// Seconds before a Quick Access card closes by itself; 0 means never.
+    var qaAutoClose: Int { get { d.integer(forKey: "qaAutoClose") } set { set(newValue, "qaAutoClose") } }
+
+    func combo(_ a: HotKeyAction) -> KeyCombo? {
+        guard let data = d.data(forKey: "hotkey.\(a.rawValue)") else { return a.defaultCombo }
+        // An empty blob means the user cleared the shortcut.
+        return data.isEmpty ? nil : try? JSONDecoder().decode(KeyCombo.self, from: data)
+    }
+
+    func setCombo(_ c: KeyCombo?, for a: HotKeyAction) {
+        set(c.flatMap { try? JSONEncoder().encode($0) } ?? Data(), "hotkey.\(a.rawValue)")
+    }
+
+    /// File name from the template. Tokens: %y year, %m month, %d day, %H hour, %M minute, %S second.
+    func fileName(date: Date = Date(), retina: Bool) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        if utcTime { cal.timeZone = TimeZone(identifier: "UTC")! }
+        let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        func two(_ n: Int?) -> String { String(format: "%02d", n ?? 0) }
+        var name = nameTemplate.isEmpty ? "SuperShot %y%m%d%H%M%S" : nameTemplate
+        let tokens = ["%y": String(c.year ?? 0), "%m": two(c.month), "%d": two(c.day),
+                      "%H": two(c.hour), "%M": two(c.minute), "%S": two(c.second)]
+        for (k, v) in tokens { name = name.replacingOccurrences(of: k, with: v) }
+        name = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
+        return name + (retina && retinaSuffix ? "@2x" : "") + "." + (format == "jpg" ? "jpg" : "png")
+    }
+
+    // MARK: Import from CleanShot X
+
+    static let cleanShotDomain = "pl.maketheweb.cleanshotx"
+    static var cleanShotInstalled: Bool { UserDefaults(suiteName: cleanShotDomain)?.object(forKey: "exportPath") != nil }
+
+    /// Copies the matching CleanShot X settings. Returns a short summary of what changed.
+    @discardableResult
+    func importFromCleanShot(includeShortcuts: Bool) -> [String] {
+        guard let cs = UserDefaults(suiteName: Prefs.cleanShotDomain) else { return [] }
+        var done: [String] = []
+        if let path = cs.string(forKey: "exportPath") { saveFolder = URL(fileURLWithPath: path); done.append("folder") }
+        if let parts = cs.array(forKey: "mediaNameTemplate") as? [String] { nameTemplate = parts.joined(); done.append("file name") }
+        if let f = cs.string(forKey: "screenshotFormat") { format = f == "jpg" || f == "jpeg" ? "jpg" : "png" }
+        if cs.object(forKey: "useUTCTimezoneInFilename") != nil { utcTime = cs.bool(forKey: "useUTCTimezoneInFilename") }
+        if cs.object(forKey: "add2xRetinaSuffix") != nil { retinaSuffix = cs.bool(forKey: "add2xRetinaSuffix") }
+        if cs.object(forKey: "playSounds") != nil { playSounds = cs.bool(forKey: "playSounds"); done.append("sounds") }
+        if cs.object(forKey: "popupOnLeftEdge") != nil { qaLeft = cs.bool(forKey: "popupOnLeftEdge") }
+        if cs.object(forKey: "deletePopupAfterDragging") != nil { qaCloseAfterDrag = cs.bool(forKey: "deletePopupAfterDragging") }
+        // CleanShot after-capture actions: 0 show Quick Access, 1 copy, 2 save.
+        if let actions = cs.array(forKey: "afterScreenshotActions") as? [Int] {
+            afterQuickAccess = actions.contains(0)
+            afterCopy = actions.contains(1)
+            afterSave = actions.contains(2)
+            done.append("after-capture actions")
+        }
+        if includeShortcuts {
+            let map: [(String, HotKeyAction)] = [("LAVAtakeArea", .area), ("LAVAtakeWindow", .window),
+                                                 ("LAVAtakeFullscreen", .fullscreen), ("LAVAtakeOCR", .ocr)]
+            for (key, action) in map {
+                guard let data = cs.data(forKey: key),
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Int],
+                      let k = obj["carbonKey"], let m = obj["carbonModifiers"] else { continue }
+                setCombo(KeyCombo(key: k, mods: m), for: action)
+            }
+            done.append("shortcuts")
+        }
+        return done
+    }
+}

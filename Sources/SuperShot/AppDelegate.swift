@@ -1,0 +1,221 @@
+import AppKit
+import UniformTypeIdentifiers
+import ServiceManagement
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem!
+    private var lastShot: Shot?
+    private let prefs = Prefs.shared
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = AppDelegate.menuBarGlyph()
+
+        // First launch: take over the CleanShot X setup (folder, file name, actions), but keep our own shortcuts.
+        if !UserDefaults.standard.bool(forKey: "didFirstLaunch") {
+            UserDefaults.standard.set(true, forKey: "didFirstLaunch")
+            if Prefs.cleanShotInstalled { prefs.importFromCleanShot(includeShortcuts: false) }
+        }
+
+        // Start at login by default; the toggle in Settings → General can turn it off.
+        if !UserDefaults.standard.bool(forKey: "didEnableLogin") {
+            UserDefaults.standard.set(true, forKey: "didEnableLogin")
+            do {
+                try SMAppService.mainApp.register()
+            } catch let error as NSError {
+                NSLog("SuperShot: login item failed: \(error)")
+            }
+        }
+
+        prefs.onChange = { [weak self] in self?.applyShortcuts() }
+        applyShortcuts()
+        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+
+        // `open SuperShot.app --args --annotate <file>` opens a file straight in the editor (handy for testing).
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--annotate"), i + 1 < args.count {
+            annotate(URL(fileURLWithPath: args[i + 1]))
+        }
+    }
+
+    /// Menu bar version of the app icon: tilted brackets and a dashed selection.
+    /// A template image, so macOS tints it for light and dark menu bars.
+    static func menuBarGlyph() -> NSImage {
+        let img = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
+            ctx.translateBy(x: 9, y: 9)
+            ctx.rotate(by: -15 * .pi / 180)
+            ctx.translateBy(x: -9, y: -9)
+            ctx.setStrokeColor(NSColor.black.cgColor)
+            ctx.setLineWidth(2.2)
+            ctx.move(to: CGPoint(x: 2.5, y: 7.5)); ctx.addLine(to: CGPoint(x: 2.5, y: 2.5)); ctx.addLine(to: CGPoint(x: 7.5, y: 2.5))
+            ctx.move(to: CGPoint(x: 15.5, y: 10.5)); ctx.addLine(to: CGPoint(x: 15.5, y: 15.5)); ctx.addLine(to: CGPoint(x: 10.5, y: 15.5))
+            ctx.strokePath()
+            ctx.setLineWidth(1)
+            ctx.setLineDash(phase: 0, lengths: [1.6, 1.2])
+            ctx.stroke(CGRect(x: 5.5, y: 5.5, width: 7, height: 7))
+            return true
+        }
+        img.isTemplate = true
+        img.accessibilityDescription = "SuperShot"
+        return img
+    }
+
+    /// Opening SuperShot again (Finder, Spotlight, Raycast) shows Settings, in case the menu bar icon is hidden.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        SettingsWindow.show()
+        return false
+    }
+
+    private func run(_ action: HotKeyAction) {
+        switch action {
+        case .area: captureArea()
+        case .window: captureWindow()
+        case .fullscreen: captureFullScreen()
+        case .ocr: captureText()
+        }
+    }
+
+    private func applyShortcuts() {
+        HotKeys.shared.unregisterAll()
+        var failed: [String] = []
+        for a in HotKeyAction.allCases {
+            guard let c = prefs.combo(a) else { continue }
+            let ok = HotKeys.shared.register(keyCode: c.key, modifiers: c.mods) { [weak self] in self?.run(a) }
+            if !ok { failed.append(c.label) }
+        }
+        buildMenu()
+        if !failed.isEmpty { Toast.show("Shortcut taken by another app: \(failed.joined(separator: ", "))") }
+    }
+
+    private func buildMenu() {
+        let menu = NSMenu()
+        for a in HotKeyAction.allCases {
+            let item = NSMenuItem(title: a.title, action: #selector(runAction(_:)), keyEquivalent: "")
+            if let c = prefs.combo(a) {
+                // The menu shows the shortcut; the real trigger is the global hotkey.
+                item.keyEquivalent = KeyCombo.keyName(c.key).lowercased()
+                item.keyEquivalentModifierMask = c.cocoaMods
+            }
+            item.representedObject = a.rawValue
+            item.target = self
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        menu.addItem(item("Pin Last Capture", #selector(pinLast)))
+        menu.addItem(item("Annotate Last Capture", #selector(annotateLast)))
+        menu.addItem(item("Annotate Image…", #selector(annotateFile)))
+        menu.addItem(.separator())
+        menu.addItem(item("Open Screenshots Folder", #selector(openFolder)))
+        let settings = item("Settings…", #selector(openSettings))
+        settings.keyEquivalent = ","
+        menu.addItem(settings)
+        menu.addItem(.separator())
+        menu.addItem(NSMenuItem(title: "Quit SuperShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        statusItem.menu = menu
+    }
+
+    private func item(_ title: String, _ sel: Selector) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+        i.target = self
+        return i
+    }
+
+    @objc private func runAction(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let a = HotKeyAction(rawValue: raw) else { return }
+        run(a)
+    }
+
+    // MARK: Captures
+
+    func captureArea() { SelectionController.start(mode: .area) { [weak self] in self?.handle($0) } }
+    func captureWindow() { SelectionController.start(mode: .window) { [weak self] in self?.handle($0) } }
+
+    func captureFullScreen() {
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
+        Task { @MainActor in
+            do {
+                handle(Shot(image: try await Capture.screen(screen), scale: screen.backingScaleFactor))
+            } catch {
+                NSLog("SuperShot: full screen capture failed: \(error)")
+                Toast.show("Screen capture failed. Check Screen Recording permission.")
+            }
+        }
+    }
+
+    func captureText() {
+        SelectionController.start(mode: .area, allowWindowMode: false) { shot in
+            guard let shot else { return }
+            Task { @MainActor in
+                do {
+                    let text = try await OCR.recognize(shot.image)
+                    if text.isEmpty {
+                        Toast.show("No text found")
+                    } else {
+                        Output.copy(text: text)
+                        Toast.show("Copied \(text.count) characters")
+                    }
+                } catch {
+                    NSLog("SuperShot: OCR failed: \(error)")
+                    Toast.show("Text recognition failed")
+                }
+            }
+        }
+    }
+
+    private func handle(_ shot: Shot?) {
+        guard let shot else { return }
+        lastShot = shot
+        let file = prefs.afterSave ? Output.save(shot) : nil
+        if prefs.afterCopy { Output.copy(shot) }
+        if prefs.playSounds { NSSound(named: "Grab")?.play() }
+        if prefs.afterQuickAccess {
+            QuickAccess.shared.show(shot, file: file)
+        } else if !prefs.afterCopy && !prefs.afterSave {
+            Toast.show("Captured, but every after-capture action is off")
+        }
+    }
+
+    // MARK: Menu actions
+
+    @objc private func pinLast() { if let s = lastShot { PinWindow.pin(s) } }
+
+    @objc private func annotateLast() {
+        guard let s = lastShot else { return }
+        Annotator.open(s) { [weak self] edited in
+            self?.handle(edited)
+        }
+    }
+
+    @objc private func annotateFile() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.directoryURL = Output.folder
+        if panel.runModal() == .OK, let url = panel.url { annotate(url) }
+    }
+
+    /// Opens an image file in the editor. Done writes the result back to the same file.
+    func annotate(_ url: URL) {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            Toast.show("Can't open \(url.lastPathComponent)")
+            return
+        }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let dpi = props?[kCGImagePropertyDPIWidth] as? CGFloat ?? 144
+        let shot = Shot(image: img, scale: max(1, (dpi / 72).rounded()))
+        Annotator.open(shot) { edited in
+            Output.save(edited, to: url)
+            Output.copy(edited)
+        }
+    }
+
+    @objc private func openFolder() {
+        try? FileManager.default.createDirectory(at: Output.folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(Output.folder)
+    }
+
+    @objc private func openSettings() { SettingsWindow.show() }
+}

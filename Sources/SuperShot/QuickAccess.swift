@@ -1,0 +1,230 @@
+import AppKit
+import UniformTypeIdentifiers
+
+/// Floating cards in a bottom corner after each capture.
+/// Hover for actions, drag the card into any app, double-click to annotate.
+@MainActor
+final class QuickAccess {
+    static let shared = QuickAccess()
+    private var cards: [QuickCard] = []
+
+    func show(_ shot: Shot, file: URL?) {
+        let card = QuickCard(shot: shot, file: file)
+        card.onClose = { [weak self, weak card] in
+            guard let self, let card else { return }
+            card.orderOut(nil)
+            self.cards.removeAll { $0 === card }
+            self.layout()
+        }
+        cards.insert(card, at: 0)
+        layout()
+        card.orderFrontRegardless()
+        let seconds = Prefs.shared.qaAutoClose
+        if seconds > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak card] in card?.onClose?() }
+        }
+    }
+
+    private func layout() {
+        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
+        let vf = screen.visibleFrame
+        var y = vf.minY + 16
+        for card in cards {
+            let size = card.frame.size
+            let x = Prefs.shared.qaLeft ? vf.minX + 16 : vf.maxX - size.width - 16
+            card.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true, animate: true)
+            y += size.height + 12
+        }
+    }
+}
+
+@MainActor
+final class QuickCard: NSPanel {
+    var onClose: (() -> Void)?
+    private(set) var shot: Shot
+    private var file: URL?
+    private let thumb: CardView
+
+    init(shot: Shot, file: URL?) {
+        self.shot = shot
+        self.file = file
+        let size = QuickCard.size(for: shot)
+        thumb = CardView(frame: NSRect(origin: .zero, size: size))
+        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        level = .floating
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        thumb.card = self
+        thumb.image = Output.nsImage(shot)
+        contentView = thumb
+    }
+
+    private static func size(for shot: Shot) -> NSSize {
+        let w: CGFloat = 240
+        let aspect = shot.pointSize.height / max(shot.pointSize.width, 1)
+        return NSSize(width: w, height: max(110, min(200, w * aspect)))
+    }
+
+    override var canBecomeKey: Bool { true }
+
+    func fileForDrag() -> URL? {
+        if let file, FileManager.default.fileExists(atPath: file.path) { return file }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(Output.fileName(for: shot))
+        file = Output.save(shot, to: tmp)
+        return file
+    }
+
+    func copy() { Output.copy(shot); Toast.show("Copied"); onClose?() }
+
+    func saveAs() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png, .jpeg]
+        panel.nameFieldStringValue = file?.lastPathComponent ?? Output.fileName(for: shot)
+        panel.directoryURL = Output.folder
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        if Output.save(shot, to: url) != nil { Toast.show("Saved"); onClose?() }
+    }
+
+    func pin() { PinWindow.pin(shot); onClose?() }
+
+    func annotate() {
+        Annotator.open(shot) { [weak self] edited in
+            guard let self else { return }
+            self.shot = edited
+            // Keep the saved file and the clipboard in step with the edited image.
+            if let file = self.file { Output.save(edited, to: file) }
+            Output.copy(edited)
+            self.thumb.image = Output.nsImage(edited)
+            self.thumb.needsDisplay = true
+        }
+    }
+
+    func showInFinder() {
+        guard let file else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([file])
+    }
+}
+
+final class CardView: NSView, NSDraggingSource {
+    weak var card: QuickCard?
+    var image: NSImage?
+    private var hovering = false { didSet { buttons.forEach { $0.isHidden = !hovering }; needsDisplay = true } }
+    private var buttons: [NSButton] = []
+    private var downEvent: NSEvent?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = 10
+        layer?.masksToBounds = true
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self))
+        let d: CGFloat = 28, m: CGFloat = 7
+        let close = makeButton("xmark", tip: "Close") { [weak self] in self?.card?.onClose?() }
+        close.frame = NSRect(x: m, y: frame.height - d - m, width: d, height: d)
+        let pin = makeButton("pin.fill", tip: "Pin") { [weak self] in self?.card?.pin() }
+        pin.frame = NSRect(x: frame.width - d - m, y: frame.height - d - m, width: d, height: d)
+        let edit = makeButton("pencil.tip", tip: "Annotate") { [weak self] in self?.card?.annotate() }
+        edit.frame = NSRect(x: frame.width - d - m, y: m, width: d, height: d)
+        let finder = makeButton("folder.fill", tip: "Show in Finder") { [weak self] in self?.card?.showInFinder() }
+        finder.frame = NSRect(x: m, y: m, width: d, height: d)
+        let copy = makeTextButton("Copy") { [weak self] in self?.card?.copy() }
+        let save = makeTextButton("Save as…") { [weak self] in self?.card?.saveAs() }
+        copy.frame = NSRect(x: frame.midX - 52, y: frame.midY + 3, width: 104, height: 28)
+        save.frame = NSRect(x: frame.midX - 52, y: frame.midY - 31, width: 104, height: 28)
+        buttons = [close, pin, edit, finder, copy, save]
+        buttons.forEach { $0.isHidden = true; addSubview($0) }
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    /// Solid white chip with a dark symbol, so it stays readable on any screenshot (light, dark or busy).
+    private func chip(_ b: NSButton, radius: CGFloat) {
+        b.isBordered = false
+        b.wantsLayer = true
+        b.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.96).cgColor
+        b.layer?.cornerRadius = radius
+        b.layer?.shadowColor = NSColor.black.cgColor
+        b.layer?.shadowOpacity = 0.35
+        b.layer?.shadowRadius = 3
+        b.layer?.shadowOffset = CGSize(width: 0, height: -1)
+        b.contentTintColor = NSColor(white: 0.1, alpha: 1)
+    }
+
+    private func makeButton(_ symbol: String, tip: String, action: @escaping () -> Void) -> NSButton {
+        let b = ActionButton(action: action)
+        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
+        b.imagePosition = .imageOnly
+        b.toolTip = tip
+        chip(b, radius: 14)
+        return b
+    }
+
+    private func makeTextButton(_ title: String, action: @escaping () -> Void) -> NSButton {
+        let b = ActionButton(action: action)
+        b.attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: NSColor(white: 0.1, alpha: 1),
+        ])
+        chip(b, radius: 14)
+        return b
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        bounds.fill()
+        if let image {
+            let s = image.size
+            let fit = min(bounds.width / s.width, bounds.height / s.height)
+            let r = NSRect(x: bounds.midX - s.width * fit / 2, y: bounds.midY - s.height * fit / 2,
+                           width: s.width * fit, height: s.height * fit)
+            image.draw(in: r)
+        }
+        if hovering {
+            NSColor.black.withAlphaComponent(0.45).setFill()
+            bounds.fill(using: .sourceOver)
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func mouseDown(with event: NSEvent) {
+        downEvent = event
+        if event.clickCount == 2 { card?.annotate() }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let down = downEvent, let url = card?.fileForDrag() else { return }
+        downEvent = nil
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        item.setDraggingFrame(bounds, contents: image)
+        beginDraggingSession(with: [item], event: down, source: self)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        if operation != [], Prefs.shared.qaCloseAfterDrag { card?.onClose?() }
+    }
+}
+
+/// NSButton with a closure, so the cards need no target/selector plumbing.
+final class ActionButton: NSButton {
+    private let handler: () -> Void
+    init(action: @escaping () -> Void) {
+        handler = action
+        super.init(frame: .zero)
+        target = self
+        self.action = #selector(fire)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    @objc private func fire() { handler() }
+}
