@@ -217,24 +217,31 @@ final class OverlayView: NSView {
                 start = nil; current = nil; needsDisplay = true
                 return
             }
-            let px = CGRect(x: (r.minX * scale).rounded(), y: ((bounds.height - r.maxY) * scale).rounded(),
-                            width: (r.width * scale).rounded(), height: (r.height * scale).rounded())
-            guard let img = frozen.cropping(to: px) else { owner?.onFinish?(nil); return }
-            owner?.onFinish?(Shot(image: img, scale: scale))
+            owner?.onFinish?(cropFrozen(r))
         case .window:
             guard let w = hoveredWindow else { return }
             let s = scale, shadow = Prefs.shared.windowShadow
             let finish = owner?.onFinish
+            // Taken now: an open menu closes as soon as SuperShot becomes active.
+            let fallback = cropFrozen(w.rect)
             owner?.orderOut(nil)
             Task { @MainActor in
-                do {
-                    finish?(Shot(image: try await Capture.window(id: w.id, scale: s, shadow: shadow), scale: s))
-                } catch {
-                    NSLog("SuperShot: window capture failed: \(error)")
-                    finish?(nil)
+                if let img = try? await Capture.window(id: w.id, scale: s, shadow: shadow) {
+                    finish?(Shot(image: img, scale: s))
+                } else {
+                    NSLog("SuperShot: live window capture failed, using the frozen screen")
+                    finish?(fallback)
                 }
             }
         }
+    }
+
+    /// Part of the frozen screen, `r` in view points.
+    private func cropFrozen(_ r: NSRect) -> Shot? {
+        let clipped = r.intersection(bounds)
+        let px = CGRect(x: (clipped.minX * scale).rounded(), y: ((bounds.height - clipped.maxY) * scale).rounded(),
+                        width: (clipped.width * scale).rounded(), height: (clipped.height * scale).rounded())
+        return frozen.cropping(to: px).map { Shot(image: $0, scale: scale) }
     }
 
     override func keyDown(with event: NSEvent) {
