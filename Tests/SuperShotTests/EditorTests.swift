@@ -192,3 +192,11 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(p.fileName(date: date, retina: true) == "Screenshot_20251206054640@2x.png")
     #expect(p.fileName(date: date, retina: false) == "Screenshot_20251206054640.png")
 }
+
+@MainActor @Test func overlayCoversTheWholeScreenIncludingTheMenuBar() throws {
+    let screen = try #require(NSScreen.main)
+    let w = OverlayWindow(screen: screen, frozen: makeImage(10, 10, .white), mode: .area, allowWindowMode: true, windows: [])
+    w.orderFrontRegardless()
+    defer { w.orderOut(nil) }
+    #expect(w.frame == screen.frame, "overlay \(w.frame) vs screen \(screen.frame)")
+}

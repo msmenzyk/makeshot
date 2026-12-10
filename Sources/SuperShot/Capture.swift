@@ -17,8 +17,12 @@ enum Capture {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let id = displayID(of: screen)
         guard let display = content.displays.first(where: { $0.displayID == id }) else { throw CaptureError.noDisplay }
-        let me = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-        let filter = SCContentFilter(display: display, excludingApplications: me, exceptingWindows: [])
+        // Hide our own cards, pins and toasts, but keep an open SuperShot menu so it can be captured.
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let mine = content.windows.filter {
+            $0.owningApplication?.processID == myPID && $0.windowLayer != menuLayer
+        }
+        let filter = SCContentFilter(display: display, excludingWindows: mine)
         let config = SCStreamConfiguration()
         let scale = screen.backingScaleFactor
         config.width = Int(CGFloat(display.width) * scale)
@@ -42,20 +46,28 @@ enum Capture {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
-    /// Normal app windows on screen, front to back, in Cocoa coordinates.
+    static let menuLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
+
+    /// Layers that window mode can pick: normal, floating and modal windows, and open menus.
+    private static let pickableLayers: Set<Int> = [0, Int(CGWindowLevelForKey(.floatingWindow)),
+                                                   Int(CGWindowLevelForKey(.modalPanelWindow)), menuLayer]
+
+    /// App windows and open menus on screen, front to back, in Cocoa coordinates.
     static func visibleWindows() -> [(id: CGWindowID, frame: NSRect)] {
         guard let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] else { return [] }
         let myPID = ProcessInfo.processInfo.processIdentifier
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         return info.compactMap { w in
-            guard (w[kCGWindowLayer as String] as? Int) == 0,
-                  (w[kCGWindowOwnerPID as String] as? Int32) != myPID,
+            let layer = w[kCGWindowLayer as String] as? Int ?? -1
+            // Our own windows are skipped, except an open SuperShot menu.
+            guard pickableLayers.contains(layer),
+                  (w[kCGWindowOwnerPID as String] as? Int32) != myPID || layer == menuLayer,
                   (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let id = w[kCGWindowNumber as String] as? CGWindowID,
                   let b = w[kCGWindowBounds as String] as? [String: CGFloat],
                   let x = b["X"], let y = b["Y"], let width = b["Width"], let height = b["Height"],
-                  width > 40, height > 40 else { return nil }
+                  width > 20, height > 20 else { return nil }
             // CG uses a top-left origin on the main display; Cocoa uses bottom-left.
             return (id, NSRect(x: x, y: mainHeight - y - height, width: width, height: height))
         }
