@@ -145,10 +145,15 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         case Item.actions:
             let copy = textButton("Copy") { [weak self] in self?.copyResult() }
             let save = textButton("Save as…") { [weak self] in self?.saveAs() }
+            let share = iconButton("square.and.arrow.up", tip: "Share") {}
+            (share as? ActionButton)?.onClickWithSender = { [weak self] sender in
+                guard let url = self?.exportFile() else { return }
+                NSSharingServicePicker(items: [url]).show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+            }
             let done = textButton("Done") { [weak self] in self?.finish() }
             done.bezelColor = .controlAccentColor
             done.toolTip = "Save and close  ↩"
-            item.view = NSStackView(views: [copy, save, done])
+            item.view = NSStackView(views: [share, copy, save, done])
             item.visibilityPriority = .user
         default:
             return nil
