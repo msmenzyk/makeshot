@@ -32,6 +32,16 @@ enum Capture {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
+    /// A rectangle of a display, captured now. `rect` is in display points with a top-left origin.
+    static func area(display id: CGDirectDisplayID, rect: CGRect) async throws -> Shot {
+        guard let screen = NSScreen.screens.first(where: { displayID(of: $0) == id }) else { throw CaptureError.noDisplay }
+        let image = try await self.screen(screen)
+        let s = screen.backingScaleFactor
+        let px = CGRect(x: rect.minX * s, y: rect.minY * s, width: rect.width * s, height: rect.height * s).integral
+        guard let cropped = image.cropping(to: px) else { throw CaptureError.noDisplay }
+        return Shot(image: cropped, scale: s)
+    }
+
     /// One window on its own, with transparent corners and its shadow.
     static func window(id: CGWindowID, scale: CGFloat, shadow: Bool) async throws -> CGImage {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)

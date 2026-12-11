@@ -208,7 +208,7 @@ private struct ShortcutsTab: View {
                             p.setCombo(action.defaultCombo, for: action)
                         } label: { Image(systemName: "arrow.counterclockwise") }
                             .buttonStyle(.borderless)
-                            .help("Reset to \(action.defaultCombo.label)")
+                            .help("Reset to \(action.defaultCombo?.label ?? "none")")
                     }
                 }
             } footer: {
