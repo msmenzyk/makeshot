@@ -60,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if args.contains("--about") { About.show() }
         if args.contains("--settings-slack") { SettingsWindow.show(tab: .slack) }
+        if args.contains("--all-in-one") { run(.allInOne) }
         if let i = args.firstIndex(of: "--slack-send"), i + 1 < args.count {
             SlackSendWindow.show(file: URL(fileURLWithPath: args[i + 1]))
         }
@@ -120,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .record: RecordingController.shared.toggle()
         case .previousArea: capturePreviousArea()
         case .timer: captureWithTimer()
+        case .allInOne: AllInOne.toggle { [weak self] picked in self?.run(picked) }
         }
     }
 
