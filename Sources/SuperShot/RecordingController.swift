@@ -39,7 +39,12 @@ final class RecordingController: ObservableObject {
         SelectionController.pickRect { [weak self] result in
             guard let self, let (screen, rect) = result, rect.width >= 8, rect.height >= 8 else { return }
             self.area = (screen, rect)
-            self.start()
+            let seconds = Prefs.shared.recordCountdown
+            if seconds > 0 {
+                Countdown.run(seconds: seconds, centeredIn: self.globalRect(screen, rect)) { self.start() }
+            } else {
+                self.start()
+            }
         }
     }
 

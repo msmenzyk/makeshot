@@ -112,7 +112,7 @@ final class Prefs: ObservableObject {
             "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
-            "recordCursor": true, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
+            "recordCursor": true, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
 
@@ -144,6 +144,8 @@ final class Prefs: ObservableObject {
     var showMagnifier: Bool { get { d.bool(forKey: "showMagnifier") } set { set(newValue, "showMagnifier") } }
     /// Include the mouse cursor in screenshots (off by default, like CleanShot X).
     var captureCursor: Bool { get { d.bool(forKey: "captureCursor") } set { set(newValue, "captureCursor") } }
+    /// Seconds of 3, 2, 1 before a recording starts; 0 starts right away.
+    var recordCountdown: Int { get { d.integer(forKey: "recordCountdown") } set { set(newValue, "recordCountdown") } }
     var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
     /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
