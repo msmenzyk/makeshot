@@ -23,6 +23,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 
 | Shortcut | Action |
 |---|---|
+| ⇧⌘1 | All-In-One: a bar with every capture type (keys 1 to 7) |
 | ⇧⌘4 | Capture area |
 | ⇧⌘W | Capture window |
 | ⇧⌘3 | Capture full screen |
