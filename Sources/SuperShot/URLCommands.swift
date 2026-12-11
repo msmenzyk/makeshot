@@ -47,10 +47,11 @@ enum URLCommands {
         let alert = NSAlert()
         alert.messageText = "Allow supershot:// links?"
         alert.informativeText = """
-        Something asked SuperShot to \(describe(command)).
+        A link asked SuperShot to \(describe(command)).
 
-        Allow this only if you set it up yourself (a script, Raycast, Shortcuts or an AI agent). \
-        You can change this later in Settings → General.
+        If you allow it, every supershot:// link can start captures and recordings and open images \
+        in the editor from now on, not just this one. Allow it only if you set links up yourself \
+        (a script, Raycast, Shortcuts or an AI agent). You can turn it off in Settings → General.
         """
         let deny = alert.addButton(withTitle: "Don't Allow")
         deny.keyEquivalent = "\r"
@@ -65,7 +66,8 @@ enum URLCommands {
     static func describe(_ command: Command) -> String {
         switch command {
         case let .action(a): a.title.lowercased()
-        case let .annotate(url): "open \(url.lastPathComponent) in the editor"
+        // The file name comes from the link, so it stays out of the prompt.
+        case .annotate: "open an image in the editor"
         case .settings: "open Settings"
         }
     }
