@@ -65,7 +65,8 @@ private struct SlackTab: View {
                     Text("None yet.").foregroundStyle(.secondary)
                 }
                 ForEach(accounts.workspaces) { ws in
-                    HStack {
+                    HStack(spacing: 10) {
+                        WorkspaceIcon(workspace: ws, size: 32)
                         VStack(alignment: .leading) {
                             Text(ws.name)
                             Text("\(ws.user) · \(ws.url)").font(.caption).foregroundStyle(.secondary)
@@ -76,7 +77,7 @@ private struct SlackTab: View {
                 }
             }
             Section {
-                Text("1. Create a Slack app from our manifest: copy it, open Slack apps, choose Create New App → From a manifest, pick the workspace and paste.")
+                Text("1. Create a Slack app from our manifest: copy it, open Slack apps, choose Create New App → From a manifest, pick the workspace you want to add and paste. One app per workspace.")
                 HStack {
                     Button("Copy manifest") {
                         NSPasteboard.general.clearContents()
@@ -85,24 +86,37 @@ private struct SlackTab: View {
                     }
                     Button("Open Slack apps") { NSWorkspace.shared.open(URL(string: "https://api.slack.com/apps?new_app=1")!) }
                 }
-                Text("2. In the app, open Install App, install it to the workspace and copy the User OAuth Token (xoxp-…).")
+                Text("2. In the app, open Install App, click Install to Workspace, then click Copy next to User OAuth Token.")
+                Text("3. Come back here:")
                 HStack {
-                    SecureField("xoxp-…", text: $token)
-                    Button(busy ? "Checking…" : "Connect") { Task { await connect() } }
-                        .disabled(token.isEmpty || busy)
+                    Button(busy ? "Checking…" : "Paste token & connect") {
+                        token = NSPasteboard.general.string(forType: .string) ?? ""
+                        Task { await connect() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy)
+                    Spacer()
+                }
+                DisclosureGroup("Or type it in") {
+                    HStack {
+                        SecureField("User OAuth Token (paste it whole)", text: $token)
+                        Button("Connect") { Task { await connect() } }.disabled(token.isEmpty || busy)
+                    }
                 }
                 if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
             } header: {
-                Text("Add a workspace")
+                Text(accounts.workspaces.isEmpty ? "Add a workspace" : "Add another workspace")
             } footer: {
                 Text("Repeat for each workspace. Tokens are stored in your Keychain and are only sent to slack.com.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+        .task { await accounts.refreshIcons() }
     }
 
     private func connect() async {
+        guard !token.isEmpty else { status = "The clipboard is empty. Copy the token in Slack first."; return }
         busy = true
         defer { busy = false }
         do throws(SlackError) {
@@ -338,5 +352,30 @@ final class RecorderField: NSView {
         let s = NSAttributedString(string: text, attributes: attrs)
         let size = s.size()
         s.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    }
+}
+
+/// Workspace icon from Slack, or its initials on a square when there is none.
+struct WorkspaceIcon: View {
+    let workspace: SlackWorkspace
+    var size: CGFloat = 24
+
+    var body: some View {
+        Group {
+            if let url = workspace.iconURL.flatMap(URL.init(string:)) {
+                AsyncImage(url: url) { img in img.resizable() } placeholder: { initials }
+            } else {
+                initials
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+    }
+
+    private var initials: some View {
+        ZStack {
+            Brand.pool
+            Text(workspace.initials).font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(Brand.ink)
+        }
     }
 }

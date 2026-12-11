@@ -8,6 +8,12 @@ struct SlackWorkspace: Codable, Equatable, Identifiable {
     let name: String
     let url: String
     let user: String
+    /// Workspace icon from team.info; nil when the app lacks the team:read scope.
+    var iconURL: String?
+
+    var initials: String {
+        String(name.split(separator: " ").prefix(2).compactMap(\.first)).uppercased()
+    }
 }
 
 struct SlackChannel: Identifiable, Equatable {
@@ -46,6 +52,7 @@ enum SlackError: Error, LocalizedError, Equatable {
         case "missing_scope": "The Slack app is missing a permission. Use the manifest from Settings → Slack."
         case "not_in_channel", "channel_not_found": "You are not a member of that channel."
         case "ratelimited": "Slack asks to slow down. Try again in a minute."
+        case "not_a_token": "That is not a Slack token. Copy the whole User OAuth Token, it starts with xoxp-."
         default: "Slack error: \(code)"
         }
     }
@@ -78,6 +85,14 @@ struct SlackClient {
         let j = try await call("auth.test")
         guard let team = j["team"] as? String, let teamID = j["team_id"] as? String else { throw SlackError.badResponse }
         return SlackWorkspace(teamID: teamID, name: team, url: j["url"] as? String ?? "", user: j["user"] as? String ?? "")
+    }
+
+    /// Icon URL of the token's workspace, or nil when Slack refuses (older apps without team:read).
+    func teamIcon() async -> String? {
+        guard let j = try? await call("team.info"),
+              let icon = (j["team"] as? [String: Any])?["icon"] as? [String: Any] else { return nil }
+        if icon["image_default"] as? Bool == true { return nil }
+        return (icon["image_132"] ?? icon["image_88"] ?? icon["image_68"]) as? String
     }
 
     /// Channels, private channels and DMs the user is a member of, sorted by kind and name.
@@ -188,12 +203,25 @@ final class SlackAccounts: ObservableObject {
     /// Checks the token with Slack, then stores it. Returns the workspace it belongs to.
     func add(token raw: String) async throws(SlackError) -> SlackWorkspace {
         let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let ws = try await SlackClient(token: token).authTest()
+        guard token.hasPrefix("xoxp-") || token.hasPrefix("xoxb-") else { throw .api("not_a_token") }
+        let client = SlackClient(token: token)
+        var ws = try await client.authTest()
+        ws.iconURL = await client.teamIcon()
         saveToken(token, for: ws.teamID)
         workspaces.removeAll { $0.teamID == ws.teamID }
         workspaces.append(ws)
         persist()
         return ws
+    }
+
+    /// Fetches icons for workspaces added before icons existed (needs the team:read scope).
+    func refreshIcons() async {
+        for ws in workspaces where ws.iconURL == nil {
+            guard let client = client(for: ws), let icon = await client.teamIcon(),
+                  let i = workspaces.firstIndex(where: { $0.teamID == ws.teamID }) else { continue }
+            workspaces[i].iconURL = icon
+        }
+        persist()
     }
 
     func remove(_ ws: SlackWorkspace) {
@@ -239,6 +267,7 @@ final class SlackAccounts: ObservableObject {
           - mpim:read
           - users:read
           - files:write
+          - team:read
     settings:
       org_deploy_enabled: false
       socket_mode_enabled: false

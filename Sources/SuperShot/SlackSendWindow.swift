@@ -71,8 +71,11 @@ private struct SlackSendView: View {
                 Text(file.lastPathComponent).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
 
-            Picker("Workspace", selection: $teamID) {
-                ForEach(accounts.workspaces) { Text($0.name).tag($0.teamID) }
+            HStack {
+                if let ws = workspace { WorkspaceIcon(workspace: ws, size: 22) }
+                Picker("Workspace", selection: $teamID) {
+                    ForEach(accounts.workspaces) { Text($0.name).tag($0.teamID) }
+                }
             }
             .onChange(of: teamID) { _, _ in Task { await load() } }
 
