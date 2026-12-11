@@ -11,27 +11,44 @@ enum Migration {
     private static let oldSupportDir = "SuperShot"
     private static let newSupportDir = "MakeShot"
     private static let flag = "didMigrateFromSuperShot"
+    /// v2 re-copies settings that v1 skipped (see migrateDefaults), also on Macs where v1 already ran.
+    private static let flagV2 = "didMigrateFromSuperShotV2"
 
     /// Runs once. Safe to call on every launch: it returns early after the first time.
     static func run() {
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: flag) else { return }
+        if defaults.bool(forKey: flag) {
+            if !defaults.bool(forKey: flagV2) {
+                migrateDefaults(into: defaults)
+                defaults.set(true, forKey: flagV2)
+            }
+            return
+        }
         migrateDefaults(into: defaults)
         migrateSupportFolder()
         migrateKeychain(from: "\(oldDomain).anthropic", to: "dev.mtl.makeshot.anthropic")
         migrateKeychain(from: "\(oldDomain).slack", to: "dev.mtl.makeshot.slack")
         defaults.set(true, forKey: flag)
+        defaults.set(true, forKey: flagV2)
         NSLog("MakeShot: migrated settings from SuperShot")
     }
 
     /// Copies the old settings domain into the new one, without overwriting a value already set.
-    private static func migrateDefaults(into defaults: UserDefaults) {
-        guard let old = UserDefaults(suiteName: oldDomain) else { return }
-        for (key, value) in old.dictionaryRepresentation() {
-            // Leave Apple-managed global keys alone; only carry our own settings.
-            if key.hasPrefix("Apple") || key.hasPrefix("NS") || key.hasPrefix("com.apple") { continue }
-            if defaults.object(forKey: key) == nil { defaults.set(value, forKey: key) }
+    static func migrateDefaults(into defaults: UserDefaults, from oldName: String = oldDomain,
+                                newName: String = Bundle.main.bundleIdentifier ?? "dev.mtl.makeshot") {
+        // Only values the user actually saved. dictionaryRepresentation() and object(forKey:) also return
+        // registered defaults, which made v1 skip the file name template, sounds and after-capture actions.
+        guard let old = UserDefaults.standard.persistentDomain(forName: oldName) else { return }
+        let saved = UserDefaults.standard.persistentDomain(forName: newName) ?? [:]
+        for (key, value) in old where saved[key] == nil && shouldCopy(key) {
+            defaults.set(value, forKey: key)
         }
+    }
+
+    /// Our own settings plus the menu bar icon position; other Apple-managed window state stays behind.
+    static func shouldCopy(_ key: String) -> Bool {
+        if key.hasPrefix("NSStatusItem Preferred Position") { return true }
+        return !(key.hasPrefix("Apple") || key.hasPrefix("NS") || key.hasPrefix("com.apple"))
     }
 
     /// Copies the private history folder so reopenable captures survive the rename.
