@@ -28,6 +28,8 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 | ⇧⌘3 | Capture full screen |
 | ⇧⌘2 | Capture text (OCR) |
 | ⇧⌘5 | Start or stop a screen recording |
+| ⇧⌘6 | Capture the previous area again |
+| (set in Settings) | Self-timer: select an area, 5 s countdown, capture |
 
 Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screenshot shortcuts turned off (System Settings → Keyboard → Keyboard Shortcuts → Screenshots).
 

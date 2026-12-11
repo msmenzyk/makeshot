@@ -118,6 +118,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .fullscreen: captureFullScreen()
         case .ocr: captureText()
         case .record: RecordingController.shared.toggle()
+        case .previousArea: capturePreviousArea()
+        case .timer: captureWithTimer()
         }
     }
 
@@ -230,6 +232,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSLog("SuperShot: full screen capture failed: \(error)")
                 Toast.show("Screen capture failed. Check Screen Recording permission.")
             }
+        }
+    }
+
+    func capturePreviousArea() {
+        guard let last = SelectionController.lastArea else {
+            Toast.show("Select an area first (⇧⌘4), then this repeats it")
+            return
+        }
+        captureArea(display: last.display, rect: last.rect)
+    }
+
+    /// Pick an area, count down 5 seconds, then capture it, so menus and hover states can be set up first.
+    func captureWithTimer() {
+        SelectionController.pickRect { [weak self] result in
+            guard let self, let (screen, rect) = result, rect.width >= 4, rect.height >= 4 else { return }
+            SelectionController.lastArea = (Capture.displayID(of: screen), rect)
+            let f = screen.frame
+            let global = NSRect(x: f.minX + rect.minX, y: f.minY + f.height - rect.maxY, width: rect.width, height: rect.height)
+            Countdown.run(seconds: 5, centeredIn: global) {
+                self.captureArea(display: Capture.displayID(of: screen), rect: rect)
+            }
+        }
+    }
+
+    private func captureArea(display: CGDirectDisplayID, rect: CGRect) {
+        Task { @MainActor in
+            guard let shot = try? await Capture.area(display: display, rect: rect) else {
+                Toast.show("Screen capture failed. Check Screen Recording permission.")
+                return
+            }
+            handle(shot)
         }
     }
 

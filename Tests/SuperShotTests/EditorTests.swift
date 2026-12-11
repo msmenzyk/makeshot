@@ -200,3 +200,25 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     defer { w.orderOut(nil) }
     #expect(w.frame == screen.frame, "overlay \(w.frame) vs screen \(screen.frame)")
 }
+
+@MainActor @Test func areaSelectionReportsItsRectangle() throws {
+    let screen = try #require(NSScreen.main)
+    let w = OverlayWindow(screen: screen, frozen: makeImage(10, 10, .white), mode: .area, allowWindowMode: true, windows: [])
+    var chosen: NSRect?
+    w.onAreaChosen = { chosen = $0 }
+    w.onFinish = { _ in }
+    func event(_ type: NSEvent.EventType, _ p: NSPoint) -> NSEvent {
+        NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber,
+                           context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+    w.view.mouseDown(with: event(.leftMouseDown, NSPoint(x: 100, y: 100)))
+    w.view.mouseDragged(with: event(.leftMouseDragged, NSPoint(x: 300, y: 250)))
+    w.view.mouseUp(with: event(.leftMouseUp, NSPoint(x: 300, y: 250)))
+    #expect(chosen == NSRect(x: 100, y: 100, width: 200, height: 150))
+}
+
+@MainActor @Test func countdownCallsBackWhenItReachesZero() async {
+    await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+        Countdown.run(seconds: 1, centeredIn: NSRect(x: 0, y: 0, width: 200, height: 200)) { cont.resume() }
+    }
+}

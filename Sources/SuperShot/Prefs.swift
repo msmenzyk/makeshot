@@ -52,7 +52,7 @@ struct KeyCombo: Codable, Equatable {
 }
 
 enum HotKeyAction: String, CaseIterable, Identifiable {
-    case area, window, fullscreen, ocr, record
+    case area, window, fullscreen, ocr, record, previousArea, timer
     var id: String { rawValue }
 
     var title: String {
@@ -62,6 +62,8 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .fullscreen: "Capture Full Screen"
         case .ocr: "Capture Text (OCR)"
         case .record: "Record Screen"
+        case .previousArea: "Capture Previous Area"
+        case .timer: "Self-Timer Capture"
         }
     }
 
@@ -72,10 +74,12 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .fullscreen: "display"
         case .ocr: "text.viewfinder"
         case .record: "record.circle"
+        case .previousArea: "arrow.counterclockwise.square"
+        case .timer: "timer"
         }
     }
 
-    var defaultCombo: KeyCombo {
+    var defaultCombo: KeyCombo? {
         // Same layout as CleanShot X. The macOS screenshot shortcuts must be off for ⇧⌘3 and ⇧⌘4.
         let m = cmdKey | shiftKey
         switch self {
@@ -84,6 +88,8 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .fullscreen: return KeyCombo(key: kVK_ANSI_3, mods: m)
         case .ocr: return KeyCombo(key: kVK_ANSI_2, mods: m)
         case .record: return KeyCombo(key: kVK_ANSI_5, mods: m)
+        case .previousArea: return KeyCombo(key: kVK_ANSI_6, mods: m)
+        case .timer: return nil
         }
     }
 }

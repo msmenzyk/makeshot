@@ -17,6 +17,10 @@ final class SelectionController {
     private var pickCompletion: (((NSScreen, CGRect)?) -> Void)?
     private static var current: SelectionController?
 
+    /// Last area the user selected (display and rectangle in display points, top-left origin).
+    /// Capture Previous Area and the self-timer reuse it.
+    static var lastArea: (display: CGDirectDisplayID, rect: CGRect)?
+
     /// Lets the user pick an area or a window and returns its rectangle instead of an image.
     /// The rectangle is in display points with a top-left origin, as ScreenCaptureKit expects.
     static func pickRect(completion: @escaping ((NSScreen, CGRect)?) -> Void) {
@@ -55,6 +59,10 @@ final class SelectionController {
         for (screen, image) in frozen {
             let w = OverlayWindow(screen: screen, frozen: image, mode: mode, allowWindowMode: allowWindowMode, windows: windowList)
             w.onFinish = { [weak self] shot in self?.finish(shot) }
+            w.onAreaChosen = { r in
+                SelectionController.lastArea = (Capture.displayID(of: screen),
+                                                CGRect(x: r.minX, y: screen.frame.height - r.maxY, width: r.width, height: r.height))
+            }
             if pickCompletion != nil {
                 w.view.picksRect = true
                 w.onPick = { [weak self] r in
@@ -94,6 +102,7 @@ final class OverlayWindow: NSWindow {
     var onFinish: ((Shot?) -> Void)?
     var onModeChange: ((SelectMode) -> Void)?
     var onPick: ((NSRect) -> Void)?
+    var onAreaChosen: ((NSRect) -> Void)?
 
     init(screen: NSScreen, frozen: CGImage, mode: SelectMode, allowWindowMode: Bool, windows: [(id: CGWindowID, frame: NSRect)]) {
         view = OverlayView(frame: NSRect(origin: .zero, size: screen.frame.size))
@@ -248,6 +257,7 @@ final class OverlayView: NSView {
                 start = nil; current = nil; needsDisplay = true
                 return
             }
+            owner?.onAreaChosen?(r)
             if picksRect { owner?.onPick?(r); return }
             owner?.onFinish?(cropFrozen(r))
         case .window:
