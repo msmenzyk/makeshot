@@ -137,7 +137,8 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         case Item.undo:
             undoButton = iconButton("arrow.uturn.backward", tip: "Undo  ⌘Z") { [weak self] in self?.canvas.undo() }
             redoButton = iconButton("arrow.uturn.forward", tip: "Redo  ⇧⌘Z") { [weak self] in self?.canvas.redo() }
-            item.view = NSStackView(views: [undoButton, redoButton])
+            let redact = iconButton("eye.slash", tip: "Redact emails, keys and numbers") { [weak self] in self?.redact() }
+            item.view = NSStackView(views: [undoButton, redoButton, redact])
         case Item.drag:
             let d = DragOutView { [weak self] in self?.exportFile() }
             d.toolTip = "Drag the result into any app"
@@ -192,6 +193,17 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         toolControl?.selectedSegment = tools.firstIndex(of: tool) ?? 0
         bar.refresh()
         if tool == .crop || tool == .background { zoomToFit() }
+    }
+
+    // MARK: Redact
+
+    private func redact() {
+        Toast.show("Looking for emails, keys and numbers…")
+        Task { @MainActor in
+            let rects = await Redactor.rects(in: shot.image)
+            canvas.addRedactions(rects)
+            Toast.show(rects.isEmpty ? "Nothing sensitive found" : "Covered \(rects.count) item\(rects.count == 1 ? "" : "s"). Undo with ⌘Z.")
+        }
     }
 
     // MARK: Zoom
