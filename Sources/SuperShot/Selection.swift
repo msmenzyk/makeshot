@@ -45,10 +45,10 @@ final class SelectionController {
 
     private func show(mode: SelectMode, allowWindowMode: Bool) async {
         var frozen: [(NSScreen, CGImage)] = []
-        let cursor = Prefs.shared.captureCursor
+        let cursor = Prefs.shared.captureCursor, hideIcons = Prefs.shared.hideDesktopIcons
         for screen in NSScreen.screens {
             do {
-                frozen.append((screen, try await Capture.screen(screen, cursor: cursor)))
+                frozen.append((screen, try await Capture.screen(screen, cursor: cursor, hideDesktopIcons: hideIcons)))
             } catch {
                 NSLog("SuperShot: screen capture failed: \(error)")
                 Toast.show("Screen capture failed. Check Screen Recording permission.")

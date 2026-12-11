@@ -115,7 +115,7 @@ final class Prefs: ObservableObject {
             "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
-            "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
+            "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
 
@@ -144,6 +144,8 @@ final class Prefs: ObservableObject {
     var windowShadow: Bool { get { d.bool(forKey: "windowShadow") } set { set(newValue, "windowShadow") } }
     var qaLeft: Bool { get { d.bool(forKey: "qaLeft") } set { set(newValue, "qaLeft") } }
     var qaCloseAfterDrag: Bool { get { d.bool(forKey: "qaCloseAfterDrag") } set { set(newValue, "qaCloseAfterDrag") } }
+    /// Leave Finder's desktop icons out of screenshots; the wallpaper stays.
+    var hideDesktopIcons: Bool { get { d.bool(forKey: "hideDesktopIcons") } set { set(newValue, "hideDesktopIcons") } }
     var showMagnifier: Bool { get { d.bool(forKey: "showMagnifier") } set { set(newValue, "showMagnifier") } }
     /// Include the mouse cursor in screenshots (off by default, like CleanShot X).
     var captureCursor: Bool { get { d.bool(forKey: "captureCursor") } set { set(newValue, "captureCursor") } }
@@ -231,6 +233,7 @@ final class Prefs: ObservableObject {
         if cs.object(forKey: "popupOnLeftEdge") != nil { qaLeft = cs.bool(forKey: "popupOnLeftEdge") }
         if cs.object(forKey: "deletePopupAfterDragging") != nil { qaCloseAfterDrag = cs.bool(forKey: "deletePopupAfterDragging") }
         if cs.object(forKey: "recordComputerAudio") != nil { recordSystemAudio = cs.bool(forKey: "recordComputerAudio") }
+        if cs.object(forKey: "captureWithoutDesktopIcons") != nil { hideDesktopIcons = cs.bool(forKey: "captureWithoutDesktopIcons") }
         if cs.object(forKey: "showCursorOnRecordings") != nil { recordCursor = cs.bool(forKey: "showCursorOnRecordings") }
         if cs.object(forKey: "downscaleRetinaVideos") != nil { recordFullResolution = !cs.bool(forKey: "downscaleRetinaVideos") }
         // CleanShot after-capture actions: 0 show Quick Access, 1 copy, 2 save.
