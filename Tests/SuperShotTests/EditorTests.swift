@@ -246,3 +246,15 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(upperRight.b > 200 && upperRight.r < 60, "upper right should be blue, got \(upperRight)")
     #expect(lower.g > 200 && lower.r < 60, "lower part should be green, got \(lower)")
 }
+
+@MainActor @Test func keystrokeLabels() {
+    func key(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags) -> String {
+        RecordingOverlay.label(for: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                                     windowNumber: 0, context: nil, characters: chars,
+                                                     charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!)
+    }
+    #expect(key(21, "4", [.command, .shift]) == "⇧⌘4")
+    #expect(key(123, "", [.option]) == "⌥←")
+    #expect(key(36, "\r", []) == "↩")
+    #expect(key(0, "a", []) == "A")
+}

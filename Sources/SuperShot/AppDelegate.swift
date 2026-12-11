@@ -69,8 +69,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RecordingMenuTarget {
             let url = URL(fileURLWithPath: args[i + 1])
             Task { @MainActor in
                 let rec = Recorder(url: url)
+                // With --overlay: record a small strip at the bottom middle, where the key display and a ripple appear.
+                var rect = CGRect(x: 0, y: 0, width: 400, height: 300)
+                var include: [CGWindowID] = []
+                var overlay: RecordingOverlay?
+                if args.contains("--overlay") {
+                    let f = screen.frame
+                    rect = CGRect(x: f.width / 2 - 180, y: f.height - 160, width: 360, height: 160)
+                    let o = RecordingOverlay(screen: screen, clicks: true, keystrokes: false)
+                    o.start()
+                    overlay = o
+                    include = [o.windowID]
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
                 let ok = (try? await rec.start(screen: Capture.displayID(of: screen), scale: screen.backingScaleFactor,
-                                               rect: CGRect(x: 0, y: 0, width: 400, height: 300), options: .init())) != nil
+                                               rect: rect, options: .init(), include: include)) != nil
+                overlay?.show(keys: "⌘⇧4")
+                overlay?.ripple(at: NSPoint(x: screen.frame.midX + 120, y: screen.frame.minY + 120), right: false)
+                defer { overlay?.stop() }
                 NSLog("SuperShot: record test started=\(ok)")
                 if args.contains("--with-pause") {
                     // 1 s recorded, 2 s paused, 1 s recorded: the video should last about 2 s.

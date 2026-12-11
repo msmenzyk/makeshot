@@ -33,12 +33,15 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     }
 
     /// `rect` is in display points with a top-left origin.
-    func start(screen displayID: CGDirectDisplayID, scale: CGFloat, rect: CGRect, options: Options) async throws {
+    /// `include` lists SuperShot windows that should appear in the video anyway (the click and keystroke overlay).
+    func start(screen displayID: CGDirectDisplayID, scale: CGFloat, rect: CGRect, options: Options,
+               include: [CGWindowID] = []) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == displayID }) else { throw RecorderError.noDisplay }
         // Our own windows (the frame around the area, toasts) never end up in the video.
         let me = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-        let filter = SCContentFilter(display: display, excludingApplications: me, exceptingWindows: [])
+        let excepted = content.windows.filter { include.contains($0.windowID) }
+        let filter = SCContentFilter(display: display, excludingApplications: me, exceptingWindows: excepted)
 
         let pxScale = options.fullResolution ? scale : 1
         // H.264 needs even dimensions.
