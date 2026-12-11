@@ -13,14 +13,15 @@ enum Capture {
     }
 
     /// Full-resolution image of one screen, without the cursor and without Shot's own windows.
-    static func screen(_ screen: NSScreen, cursor: Bool = false) async throws -> CGImage {
+    static func screen(_ screen: NSScreen, cursor: Bool = false, hideDesktopIcons: Bool = false) async throws -> CGImage {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let id = displayID(of: screen)
         guard let display = content.displays.first(where: { $0.displayID == id }) else { throw CaptureError.noDisplay }
         // Hide our own cards, pins and toasts, but keep an open SuperShot menu so it can be captured.
         let myPID = ProcessInfo.processInfo.processIdentifier
         let mine = content.windows.filter {
-            $0.owningApplication?.processID == myPID && $0.windowLayer != menuLayer
+            ($0.owningApplication?.processID == myPID && $0.windowLayer != menuLayer)
+                || (hideDesktopIcons && isDesktopIcons($0))
         }
         let filter = SCContentFilter(display: display, excludingWindows: mine)
         let config = SCStreamConfiguration()
@@ -33,9 +34,9 @@ enum Capture {
     }
 
     /// A rectangle of a display, captured now. `rect` is in display points with a top-left origin.
-    static func area(display id: CGDirectDisplayID, rect: CGRect, cursor: Bool = false) async throws -> Shot {
+    static func area(display id: CGDirectDisplayID, rect: CGRect, cursor: Bool = false, hideDesktopIcons: Bool = false) async throws -> Shot {
         guard let screen = NSScreen.screens.first(where: { displayID(of: $0) == id }) else { throw CaptureError.noDisplay }
-        let image = try await self.screen(screen, cursor: cursor)
+        let image = try await self.screen(screen, cursor: cursor, hideDesktopIcons: hideDesktopIcons)
         let s = screen.backingScaleFactor
         let px = CGRect(x: rect.minX * s, y: rect.minY * s, width: rect.width * s, height: rect.height * s).integral
         guard let cropped = image.cropping(to: px) else { throw CaptureError.noDisplay }
@@ -57,6 +58,12 @@ enum Capture {
     }
 
     static let menuLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
+    static let desktopIconLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
+
+    /// Finder's desktop icons live in their own windows on the desktop icon layer, above the wallpaper.
+    static func isDesktopIcons(_ w: SCWindow) -> Bool {
+        w.owningApplication?.bundleIdentifier == "com.apple.finder" && w.windowLayer == desktopIconLayer
+    }
 
     /// Layers that window mode can pick: normal, floating and modal windows, and open menus.
     private static let pickableLayers: Set<Int> = [0, Int(CGWindowLevelForKey(.floatingWindow)),
