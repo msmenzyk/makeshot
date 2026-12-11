@@ -274,6 +274,23 @@ final class CardView: NSView, NSDraggingSource {
         }
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        guard let card else { return }
+        let m = NSMenu()
+        m.addItem(ClosureMenuItem(title: "Copy") { card.copy() })
+        m.addItem(ClosureMenuItem(title: "Save as…") { card.saveAs() })
+        m.addItem(ClosureMenuItem(title: "Send to Slack…") { card.sendToSlack() })
+        if !card.isVideo {
+            m.addItem(ClosureMenuItem(title: "Create GitHub Issue…") { IssueWindow.show(shot: card.shot) })
+            m.addItem(ClosureMenuItem(title: "Pin") { card.pin() })
+            m.addItem(ClosureMenuItem(title: "Annotate") { card.annotate() })
+        }
+        m.addItem(.separator())
+        m.addItem(ClosureMenuItem(title: "Show in Finder") { card.showInFinder() })
+        m.addItem(ClosureMenuItem(title: "Close") { card.onClose?() })
+        NSMenu.popUpContextMenu(m, with: event, for: self)
+    }
+
     override func mouseEntered(with event: NSEvent) { hovering = true }
     override func mouseExited(with event: NSEvent) { hovering = false }
 
