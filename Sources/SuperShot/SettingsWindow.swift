@@ -162,6 +162,11 @@ private struct GeneralTab: View {
             }
             Section("System") {
                 Toggle("Open at login", isOn: Binding(get: { loginOn }, set: { setLogin($0) }))
+                Toggle("Allow AI agents to take screenshots (MCP)", isOn: Binding(get: { p.agentAccess }, set: { p.agentAccess = $0 }))
+                if p.agentAccess {
+                    Text("Claude Code, Codex and other programs you run can now take screenshots through SuperShot without asking macOS again. Each capture shows a message. Add it to Claude Code with:\nclaude mcp add supershot -- \(Bundle.main.executablePath ?? "SuperShot") --mcp")
+                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                }
                 Toggle("Allow supershot:// links (scripts, Raycast, agents)", isOn: Binding(get: { p.urlSchemeAllowed }, set: {
                     p.urlSchemeAllowed = $0
                     p.urlSchemeDecided = true

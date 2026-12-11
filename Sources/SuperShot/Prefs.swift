@@ -115,7 +115,7 @@ final class Prefs: ObservableObject {
             "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
-            "recordCursor": true, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
+            "recordCursor": true, "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
 
@@ -167,6 +167,8 @@ final class Prefs: ObservableObject {
     var pinBorder: Bool { get { d.bool(forKey: "pinBorder") } set { set(newValue, "pinBorder") } }
     var pinShadow: Bool { get { d.bool(forKey: "pinShadow") } set { set(newValue, "pinShadow") } }
     var pinOpacity: Double { get { d.double(forKey: "pinOpacity") } set { set(newValue, "pinOpacity") } }
+    /// Lets `SuperShot --mcp` (Claude Code, Codex) take screenshots through the app. Off by default.
+    var agentAccess: Bool { get { d.bool(forKey: "agentAccess") } set { set(newValue, "agentAccess") } }
     var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
     /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
