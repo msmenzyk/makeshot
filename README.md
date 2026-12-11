@@ -12,6 +12,8 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 - Screen recording of an area or a window to MP4, with a red frame around it and a stop button with a timer in the menu bar. One click turns it into a GIF.
 - OCR: select an area and the text (Polish and English) goes to the clipboard.
 - Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder.
+- Send a screenshot or recording to a Slack channel or person: pick the workspace, the channel and send. Works with several workspaces (Settings → Slack; tokens stay in your Keychain).
+- Share menu (AirDrop, Mail, Messages, Notes).
 - Pin a screenshot above all windows.
 - Annotate editor: select, move and resize shapes; arrow, line, rectangle, ellipse, pencil, text, counter, highlighter, pixelate or blur, spotlight, crop, and a gradient background with padding. Undo and redo, zoom, drag out. Opens any image file too.
 - Settings for the folder, file name, after-capture actions and shortcuts, with an import of your CleanShot X settings.

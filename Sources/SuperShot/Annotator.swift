@@ -153,7 +153,11 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
             let done = textButton("Done") { [weak self] in self?.finish() }
             done.bezelColor = .controlAccentColor
             done.toolTip = "Save and close  ↩"
-            item.view = NSStackView(views: [share, copy, save, done])
+            let slack = iconButton("number", tip: "Send to Slack") { [weak self] in
+                guard let self, let url = self.exportFile() else { return }
+                SlackSendWindow.show(file: url)
+            }
+            item.view = NSStackView(views: [share, slack, copy, save, done])
             item.visibilityPriority = .user
         default:
             return nil

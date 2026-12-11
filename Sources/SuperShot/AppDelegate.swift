@@ -8,7 +8,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastShot: Shot?
     private let prefs = Prefs.shared
 
+    /// Menu bar apps have no visible main menu, but ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z in text fields
+    /// only work through one. This menu is never shown; it only carries the key equivalents.
+    private func installEditMenu() {
+        let main = NSMenu()
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+        NSApp.mainMenu = main
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        installEditMenu()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = AppDelegate.menuBarGlyph()
 
@@ -39,6 +59,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             annotate(URL(fileURLWithPath: args[i + 1]))
         }
         if args.contains("--about") { About.show() }
+        if args.contains("--settings-slack") { SettingsWindow.show(tab: .slack) }
+        if let i = args.firstIndex(of: "--slack-send"), i + 1 < args.count {
+            SlackSendWindow.show(file: URL(fileURLWithPath: args[i + 1]))
+        }
         // `--record-test <file.mp4>`: records 2 s of the main screen's top-left corner and makes a GIF next to it.
         if let i = args.firstIndex(of: "--record-test"), i + 1 < args.count, let screen = NSScreen.main {
             let url = URL(fileURLWithPath: args[i + 1])
@@ -127,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(item("Pin Last Capture", #selector(pinLast), symbol: "pin"))
         menu.addItem(item("Annotate Last Capture", #selector(annotateLast), symbol: "pencil.tip.crop.circle"))
         menu.addItem(item("Annotate Image…", #selector(annotateFile), symbol: "photo.badge.plus"))
+        menu.addItem(item("Send Last Capture to Slack…", #selector(slackLast), symbol: "paperplane"))
         menu.addItem(.separator())
         menu.addItem(item("Open Screenshots Folder", #selector(openFolder), symbol: "folder"))
         let settings = item("Settings…", #selector(openSettings), symbol: "gearshape")
@@ -242,6 +267,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: Menu actions
+
+    @objc private func slackLast() {
+        guard let s = lastShot else { Toast.show("Nothing captured yet"); return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(Output.fileName(for: s))
+        guard let file = Output.save(s, to: url) else { return }
+        SlackSendWindow.show(file: file)
+    }
 
     @objc private func pinLast() { if let s = lastShot { PinWindow.pin(s) } }
 

@@ -3,20 +3,32 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-/// Settings window with the same sections as CleanShot X: General, Shortcuts, Quick Access, Screenshots.
+enum SettingsTab: Hashable { case general, shortcuts, quickAccess, screenshots, recording, slack }
+
+/// Which tab is open, so other windows can open Settings on a given tab.
+@MainActor
+final class SettingsNav: ObservableObject {
+    static let shared = SettingsNav()
+    @Published var tab: SettingsTab = .general
+}
+
+/// Settings window with the same sections as CleanShot X, plus Slack.
 @MainActor
 final class SettingsWindow {
     private static var window: NSWindow?
 
-    static func show() {
+    static func show(tab: SettingsTab? = nil) {
         NSApp.activate(ignoringOtherApps: true)
+        if let tab { SettingsNav.shared.tab = tab }
         if let w = window { w.makeKeyAndOrderFront(nil); return }
-        let host = NSHostingController(rootView: SettingsView().environmentObject(Prefs.shared))
-        let w = NSWindow(contentViewController: host)
+        let root = SettingsView()
+            .environmentObject(Prefs.shared)
+            .environmentObject(SettingsNav.shared)
+            .environmentObject(SlackAccounts.shared)
+        let w = NSWindow(contentViewController: NSHostingController(rootView: root))
         w.title = "SuperShot Settings"
         w.styleMask = [.titled, .closable]
         w.isReleasedWhenClosed = false
-        w.setContentSize(NSSize(width: 560, height: 440))
         w.center()
         w.makeKeyAndOrderFront(nil)
         window = w
@@ -24,16 +36,96 @@ final class SettingsWindow {
 }
 
 struct SettingsView: View {
+    @EnvironmentObject var nav: SettingsNav
+
     var body: some View {
-        TabView {
-            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }
-            ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "command") }
-            QuickAccessTab().tabItem { Label("Quick Access", systemImage: "square.stack") }
-            ScreenshotsTab().tabItem { Label("Screenshots", systemImage: "camera") }
-            RecordingTab().tabItem { Label("Recording", systemImage: "record.circle") }
+        TabView(selection: $nav.tab) {
+            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
+            ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "command") }.tag(SettingsTab.shortcuts)
+            QuickAccessTab().tabItem { Label("Quick Access", systemImage: "square.stack") }.tag(SettingsTab.quickAccess)
+            ScreenshotsTab().tabItem { Label("Screenshots", systemImage: "camera") }.tag(SettingsTab.screenshots)
+            RecordingTab().tabItem { Label("Recording", systemImage: "record.circle") }.tag(SettingsTab.recording)
+            SlackTab().tabItem { Label("Slack", systemImage: "number") }.tag(SettingsTab.slack)
         }
         .padding(20)
-        .frame(width: 560, height: 440)
+        .frame(width: 600, height: 500)
+    }
+}
+
+private struct SlackTab: View {
+    @EnvironmentObject var accounts: SlackAccounts
+    @State private var token = ""
+    @State private var status = ""
+    @State private var busy = false
+
+    var body: some View {
+        Form {
+            Section("Connected workspaces") {
+                if accounts.workspaces.isEmpty {
+                    Text("None yet.").foregroundStyle(.secondary)
+                }
+                ForEach(accounts.workspaces) { ws in
+                    HStack(spacing: 10) {
+                        WorkspaceIcon(workspace: ws, size: 32)
+                        VStack(alignment: .leading) {
+                            Text(ws.name)
+                            Text("\(ws.user) · \(ws.url)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Remove") { accounts.remove(ws) }
+                    }
+                }
+            }
+            Section {
+                Text("1. Create a Slack app from our manifest: copy it, open Slack apps, choose Create New App → From a manifest, pick the workspace you want to add and paste. One app per workspace.")
+                HStack {
+                    Button("Copy manifest") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(SlackAccounts.manifest, forType: .string)
+                        status = "Manifest copied."
+                    }
+                    Button("Open Slack apps") { NSWorkspace.shared.open(URL(string: "https://api.slack.com/apps?new_app=1")!) }
+                }
+                Text("2. In the app, open Install App, click Install to Workspace, then click Copy next to User OAuth Token.")
+                Text("3. Come back here:")
+                HStack {
+                    Button(busy ? "Checking…" : "Paste token & connect") {
+                        token = NSPasteboard.general.string(forType: .string) ?? ""
+                        Task { await connect() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy)
+                    Spacer()
+                }
+                DisclosureGroup("Or type it in") {
+                    HStack {
+                        SecureField("User OAuth Token (paste it whole)", text: $token)
+                        Button("Connect") { Task { await connect() } }.disabled(token.isEmpty || busy)
+                    }
+                }
+                if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.secondary) }
+            } header: {
+                Text(accounts.workspaces.isEmpty ? "Add a workspace" : "Add another workspace")
+            } footer: {
+                Text("Repeat for each workspace. Tokens are stored in your Keychain and are only sent to slack.com.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .task { await accounts.refreshIcons() }
+    }
+
+    private func connect() async {
+        guard !token.isEmpty else { status = "The clipboard is empty. Copy the token in Slack first."; return }
+        busy = true
+        defer { busy = false }
+        do throws(SlackError) {
+            let ws = try await accounts.add(token: token)
+            token = ""
+            status = "Connected to \(ws.name) as \(ws.user)."
+        } catch {
+            status = error.localizedDescription
+        }
     }
 }
 
@@ -260,5 +352,30 @@ final class RecorderField: NSView {
         let s = NSAttributedString(string: text, attributes: attrs)
         let size = s.size()
         s.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2))
+    }
+}
+
+/// Workspace icon from Slack, or its initials on a square when there is none.
+struct WorkspaceIcon: View {
+    let workspace: SlackWorkspace
+    var size: CGFloat = 24
+
+    var body: some View {
+        Group {
+            if let url = workspace.iconURL.flatMap(URL.init(string:)) {
+                AsyncImage(url: url) { img in img.resizable() } placeholder: { initials }
+            } else {
+                initials
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+    }
+
+    private var initials: some View {
+        ZStack {
+            Brand.pool
+            Text(workspace.initials).font(.system(size: size * 0.42, weight: .bold)).foregroundStyle(Brand.ink)
+        }
     }
 }
