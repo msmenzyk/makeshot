@@ -424,3 +424,19 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(r(200, 150) > 245)          // inside: untouched
     #expect(r(20, 20) < 150)            // outside: dimmed
 }
+
+@Test func migrationCopiesSavedSettingsEvenWhenADefaultIsRegistered() throws {
+    let oldName = "test.migration.old.\(UUID().uuidString)", newName = "test.migration.new.\(UUID().uuidString)"
+    let d = UserDefaults.standard
+    d.setPersistentDomain(["nameTemplate": "Screenshot_%y", "playSounds": false,
+                           "NSStatusItem Preferred Position Item-0": 300.0, "NSWindow Frame X": "1 2 3 4"], forName: oldName)
+    d.setPersistentDomain(["playSounds": true], forName: newName) // already saved in the new app: keep it
+    defer { d.removePersistentDomain(forName: oldName); d.removePersistentDomain(forName: newName) }
+    let target = try #require(UserDefaults(suiteName: newName))
+    target.register(defaults: ["nameTemplate": "MakeShot %y"]) // registered default must not block the copy
+    Migration.migrateDefaults(into: target, from: oldName, newName: newName)
+    #expect(target.string(forKey: "nameTemplate") == "Screenshot_%y")
+    #expect(target.bool(forKey: "playSounds") == true)
+    #expect(target.double(forKey: "NSStatusItem Preferred Position Item-0") == 300)
+    #expect(target.object(forKey: "NSWindow Frame X") == nil)
+}
