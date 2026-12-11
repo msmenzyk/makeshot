@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import SuperShot
+@testable import MakeShot
 
 // MARK: Helpers
 
@@ -298,14 +298,14 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
 }
 
 @MainActor @Test func urlCommandsParse() {
-    #expect(URLCommands.parse(URL(string: "supershot://capture-area")!) == .action(.area))
-    #expect(URLCommands.parse(URL(string: "supershot://record")!) == .action(.record))
-    #expect(URLCommands.parse(URL(string: "SUPERSHOT://Capture-Window")!) == .action(.window))
-    #expect(URLCommands.parse(URL(string: "supershot:all-in-one")!) == .action(.allInOne))
-    #expect(URLCommands.parse(URL(string: "supershot://annotate?path=/tmp/a%20b.png")!) == .annotate(URL(fileURLWithPath: "/tmp/a b.png")))
+    #expect(URLCommands.parse(URL(string: "makeshot://capture-area")!) == .action(.area))
+    #expect(URLCommands.parse(URL(string: "makeshot://record")!) == .action(.record))
+    #expect(URLCommands.parse(URL(string: "MAKESHOT://Capture-Window")!) == .action(.window))
+    #expect(URLCommands.parse(URL(string: "makeshot:all-in-one")!) == .action(.allInOne))
+    #expect(URLCommands.parse(URL(string: "makeshot://annotate?path=/tmp/a%20b.png")!) == .annotate(URL(fileURLWithPath: "/tmp/a b.png")))
     // Relative paths and unknown commands are refused.
-    #expect(URLCommands.parse(URL(string: "supershot://annotate?path=a.png")!) == nil)
-    #expect(URLCommands.parse(URL(string: "supershot://rm-rf")!) == nil)
+    #expect(URLCommands.parse(URL(string: "makeshot://annotate?path=a.png")!) == nil)
+    #expect(URLCommands.parse(URL(string: "makeshot://rm-rf")!) == nil)
     #expect(URLCommands.parse(URL(string: "https://capture-area")!) == nil)
 }
 
@@ -336,11 +336,11 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 120))
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-    NSAttributedString(string: "Hello SuperShot 2026", attributes: [.font: NSFont.systemFont(ofSize: 44, weight: .medium)])
+    NSAttributedString(string: "Hello MakeShot 2026", attributes: [.font: NSFont.systemFont(ofSize: 44, weight: .medium)])
         .draw(at: CGPoint(x: 20, y: 35))
     NSGraphicsContext.restoreGraphicsState()
     let lines = try #require(await OCR.recognizeLines(ctx.makeImage()!))
-    #expect(lines.joined().contains("SuperShot"))
+    #expect(lines.joined().contains("MakeShot"))
 }
 
 @MainActor @Test func pinStyleFollowsSettingsAndMenuHasOptions() {
@@ -362,7 +362,7 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
 @MainActor @Test func agentPathIsQuotedOnlyWhenNeeded() {
     #expect(AppDelegate.agentPath(URL(fileURLWithPath: "/tmp/shot.png")) == "/tmp/shot.png")
     #expect(AppDelegate.agentPath(URL(fileURLWithPath: "/tmp/Super Shot 1.png")) == "\"/tmp/Super Shot 1.png\"")
-    #expect(URLCommands.parse(URL(string: "supershot://capture-agent")!) == .action(.agent))
+    #expect(URLCommands.parse(URL(string: "makeshot://capture-agent")!) == .action(.agent))
 }
 
 @Test func mcpToolResultsMapToContent() {

@@ -19,7 +19,7 @@ final class History {
     /// Where captures go when "Save to folder" is off, so history still has a file to reopen.
     static var privateFolder: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SuperShot/History", isDirectory: true)
+            .appendingPathComponent("MakeShot/History", isDirectory: true)
     }
 
     /// A free file name in the private folder, which is created owner-only (0700) and kept out of backups.

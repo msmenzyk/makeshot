@@ -1,6 +1,6 @@
 import AppKit
 
-// `SuperShot --mcp` runs the stdio MCP server for agents instead of the menu bar app.
+// `MakeShot --mcp` runs the stdio MCP server for agents instead of the menu bar app.
 if CommandLine.arguments.contains("--mcp") {
     MCPServer.run()
 }

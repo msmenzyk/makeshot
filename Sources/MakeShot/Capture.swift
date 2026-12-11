@@ -17,9 +17,9 @@ enum Capture {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let id = displayID(of: screen)
         guard let display = content.displays.first(where: { $0.displayID == id }) else { throw CaptureError.noDisplay }
-        // Hide our own cards, pins and toasts, but keep an open SuperShot menu so it can be captured.
+        // Hide our own cards, pins and toasts, but keep an open MakeShot menu so it can be captured.
         let myPID = ProcessInfo.processInfo.processIdentifier
-        // Hide only SuperShot's own overlays, cards, toasts and bars (all above the normal window layer).
+        // Hide only MakeShot's own overlays, cards, toasts and bars (all above the normal window layer).
         // Its normal windows (Settings, editor, About) and open menus can be captured like any other app.
         let mine = content.windows.filter {
             ($0.owningApplication?.processID == myPID && $0.windowLayer != 0 && $0.windowLayer != menuLayer)
@@ -79,7 +79,7 @@ enum Capture {
         let mainHeight = NSScreen.screens.first?.frame.height ?? 0
         return info.compactMap { w in
             let layer = w[kCGWindowLayer as String] as? Int ?? -1
-            // Our own overlays are skipped; our normal windows and an open SuperShot menu can be picked.
+            // Our own overlays are skipped; our normal windows and an open MakeShot menu can be picked.
             guard pickableLayers.contains(layer),
                   (w[kCGWindowOwnerPID as String] as? Int32) != myPID || layer == menuLayer || layer == 0,
                   (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,

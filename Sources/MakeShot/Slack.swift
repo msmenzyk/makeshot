@@ -174,7 +174,7 @@ struct SlackClient {
 @MainActor
 final class SlackAccounts: ObservableObject {
     static let shared = SlackAccounts()
-    private static let service = "dev.mtl.supershot.slack"
+    private static let service = "dev.mtl.makeshot.slack"
     private let d = UserDefaults.standard
 
     @Published private(set) var workspaces: [SlackWorkspace] = []
@@ -252,11 +252,11 @@ final class SlackAccounts: ObservableObject {
         return String(data: data, encoding: .utf8)
     }
 
-    /// Slack app manifest with the user scopes SuperShot needs. Paste it at api.slack.com/apps → Create New App → From a manifest.
+    /// Slack app manifest with the user scopes MakeShot needs. Paste it at api.slack.com/apps → Create New App → From a manifest.
     static let manifest = """
     display_information:
-      name: SuperShot
-      description: Send screenshots and recordings from SuperShot
+      name: MakeShot
+      description: Send screenshots and recordings from MakeShot
       background_color: "#0a0a0a"
     oauth_config:
       scopes:

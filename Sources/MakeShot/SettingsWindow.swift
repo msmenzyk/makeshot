@@ -27,7 +27,7 @@ final class SettingsWindow {
             .environmentObject(SettingsNav.shared)
             .environmentObject(SlackAccounts.shared)
         let w = NSWindow(contentViewController: NSHostingController(rootView: root))
-        w.title = "SuperShot Settings"
+        w.title = "MakeShot Settings"
         w.styleMask = [.titled, .closable]
         w.isReleasedWhenClosed = false
         w.center()
@@ -194,10 +194,10 @@ private struct GeneralTab: View {
                 Toggle("Open at login", isOn: Binding(get: { loginOn }, set: { setLogin($0) }))
                 Toggle("Allow AI agents to take screenshots (MCP)", isOn: Binding(get: { p.agentAccess }, set: { p.agentAccess = $0 }))
                 if p.agentAccess {
-                    Text("Claude Code, Codex and other programs you run can now take screenshots through SuperShot without asking macOS again. Each capture shows a message. Add it to Claude Code with:\nclaude mcp add supershot -- \(Bundle.main.executablePath ?? "SuperShot") --mcp")
+                    Text("Claude Code, Codex and other programs you run can now take screenshots through MakeShot without asking macOS again. Each capture shows a message. Add it to Claude Code with:\nclaude mcp add makeshot -- \(Bundle.main.executablePath ?? "MakeShot") --mcp")
                         .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
-                Toggle("Allow supershot:// links (scripts, Raycast, agents)", isOn: Binding(get: { p.urlSchemeAllowed }, set: {
+                Toggle("Allow makeshot:// links (scripts, Raycast, agents)", isOn: Binding(get: { p.urlSchemeAllowed }, set: {
                     p.urlSchemeAllowed = $0
                     p.urlSchemeDecided = true
                 }))

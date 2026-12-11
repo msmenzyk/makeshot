@@ -139,7 +139,7 @@ struct IssueDrafter {
 
 /// The Anthropic API key, kept in the Keychain.
 enum AnthropicKey {
-    private static let service = "dev.mtl.supershot.anthropic"
+    private static let service = "dev.mtl.makeshot.anthropic"
 
     static func load() -> String {
         let q: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service,

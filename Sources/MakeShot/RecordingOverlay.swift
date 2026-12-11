@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 import QuartzCore
 
 /// Transparent window over the recorded display that draws click ripples, a cursor halo and pressed keys.
-/// The recorder lets exactly this window into the video, while all other SuperShot windows stay out.
+/// The recorder lets exactly this window into the video, while all other MakeShot windows stay out.
 @MainActor
 final class RecordingOverlay {
     let window: NSWindow

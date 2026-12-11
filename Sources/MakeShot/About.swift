@@ -18,7 +18,7 @@ enum Brand {
 @MainActor
 enum About {
     static let website = URL(string: "https://mtl.dev")!
-    static let repo = URL(string: "https://github.com/msmenzyk/supershot")!
+    static let repo = URL(string: "https://github.com/msmenzyk/makeshot")!
     static let sponsor = URL(string: "https://github.com/sponsors/msmenzyk")!
     static let email = "mariusz@mtl.dev"
     private static var window: NSWindow?
@@ -57,7 +57,7 @@ enum About {
         var c = URLComponents()
         c.scheme = "mailto"
         c.path = email
-        c.queryItems = [URLQueryItem(name: "subject", value: "SuperShot"),
+        c.queryItems = [URLQueryItem(name: "subject", value: "MakeShot"),
                         URLQueryItem(name: "body", value: "\n\n---\n\(systemLine)")]
         if let url = c.url { NSWorkspace.shared.open(url) }
     }
@@ -65,7 +65,7 @@ enum About {
     static func donate() { NSWorkspace.shared.open(sponsor) }
 
     private static var systemLine: String {
-        "SuperShot \(version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        "MakeShot \(version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
     }
 }
 
@@ -77,7 +77,7 @@ private struct AboutView: View {
                 .frame(width: 112, height: 112)
                 .padding(.top, 44)
 
-            Text("SUPERSHOT")
+            Text("MAKESHOT")
                 .font(Brand.display(40))
                 .tracking(2)
                 .foregroundStyle(.white)
@@ -112,7 +112,7 @@ private struct AboutView: View {
                     LinkButton(title: "GitHub", symbol: "chevron.left.forwardslash.chevron.right") { NSWorkspace.shared.open(About.repo) }
                     LinkButton(title: "Report a problem", symbol: "exclamationmark.bubble") { About.reportProblem() }
                 }
-                LinkButton(title: "Sponsor SuperShot", symbol: "heart.fill", primary: true) { About.donate() }
+                LinkButton(title: "Sponsor MakeShot", symbol: "heart.fill", primary: true) { About.donate() }
             }
             .padding(.horizontal, 36)
             .padding(.top, 24)

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import SuperShot
+@testable import MakeShot
 
 /// Separate fake from FakeSlack: test suites run in parallel and each needs its own handler.
 final class FakeClaude: URLProtocol {
@@ -98,8 +98,8 @@ struct IssueDrafterTests {
 
     @Test func githubLinkOnlyForPlainOwnerSlashRepo() {
         let d = IssueDrafter.Draft(title: "Crash on save", body: "It crashes.")
-        let url = IssueDrafter.newIssueURL(repo: "msmenzyk/supershot", draft: d)
-        #expect(url?.absoluteString.hasPrefix("https://github.com/msmenzyk/supershot/issues/new?title=Crash%20on%20save") == true)
+        let url = IssueDrafter.newIssueURL(repo: "msmenzyk/makeshot", draft: d)
+        #expect(url?.absoluteString.hasPrefix("https://github.com/msmenzyk/makeshot/issues/new?title=Crash%20on%20save") == true)
         #expect(IssueDrafter.newIssueURL(repo: "a/b/c", draft: d) == nil)
         #expect(IssueDrafter.newIssueURL(repo: "../evil", draft: d) == nil)
         #expect(IssueDrafter.newIssueURL(repo: "evil.com#/x", draft: d) == nil)

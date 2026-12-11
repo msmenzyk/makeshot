@@ -5,7 +5,7 @@ import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
 
-/// Local socket that lets the MCP process (`SuperShot --mcp`) ask the running app for screenshots.
+/// Local socket that lets the MCP process (`MakeShot --mcp`) ask the running app for screenshots.
 /// The app has the Screen Recording permission, so agents need none. Off unless the user turns it on.
 @MainActor
 final class AgentServer {
@@ -13,12 +13,12 @@ final class AgentServer {
 
     static var socketPath: String {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SuperShot/agent.sock").path
+            .appendingPathComponent("MakeShot/agent.sock").path
     }
 
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
-    private let io = DispatchQueue(label: "dev.mtl.supershot.agent")
+    private let io = DispatchQueue(label: "dev.mtl.makeshot.agent")
 
     var isRunning: Bool { fd >= 0 }
 
@@ -49,7 +49,7 @@ final class AgentServer {
         guard ok, withUnsafePointer(to: &addr, { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, size) } }) == 0,
               chmod(path, 0o600) == 0, listen(s, 4) == 0 else {
             close(s)
-            NSLog("SuperShot: agent socket failed: \(String(cString: strerror(errno)))")
+            NSLog("MakeShot: agent socket failed: \(String(cString: strerror(errno)))")
             return
         }
         fd = s
@@ -57,7 +57,7 @@ final class AgentServer {
         src.setEventHandler { [weak self] in
             let client = accept(s, nil, nil)
             guard client >= 0 else { return }
-            // Only SuperShot's own --mcp binary, run by this user, may talk to the socket.
+            // Only MakeShot's own --mcp binary, run by this user, may talk to the socket.
             guard let peer = AgentServer.authenticatedPeer(client) else {
                 close(client)
                 return
@@ -90,7 +90,7 @@ final class AgentServer {
         Task { @MainActor in
             let response = AgentServer.consent(for: parent)
                 ? await AgentServer.handle(request)
-                : ["ok": false, "error": "The user did not allow this agent to use SuperShot."]
+                : ["ok": false, "error": "The user did not allow this agent to use MakeShot."]
             var out = (try? JSONSerialization.data(withJSONObject: response)) ?? Data("{\"ok\":false}".utf8)
             out.append(0x0A)
             self.io.async {
@@ -109,7 +109,7 @@ final class AgentServer {
 
     // MARK: Peer checks
 
-    /// The connecting process must run as this user and carry SuperShot's own code signature.
+    /// The connecting process must run as this user and carry MakeShot's own code signature.
     /// Returns the process that started it (the agent, such as Claude Code), for the consent prompt.
     /// The agent that started the MCP process: pid plus start time, so a reused pid is a different agent.
     struct Client: Hashable, Sendable {
@@ -137,7 +137,7 @@ final class AgentServer {
         return String(cString: buf)
     }
 
-    /// True when `pid` satisfies SuperShot's own designated requirement (same signer and identifier).
+    /// True when `pid` satisfies MakeShot's own designated requirement (same signer and identifier).
     nonisolated private static func signedLikeUs(_ pid: pid_t) -> Bool {
         var me: SecCode?
         var staticMe: SecStaticCode?
@@ -162,7 +162,7 @@ final class AgentServer {
         return (pid_t(info.pbi_ppid), name, info.pbi_start_tvsec &* 1_000_000 &+ info.pbi_start_tvusec)
     }
 
-    /// Agents allowed until SuperShot quits, by the pid of the program that started the MCP process.
+    /// Agents allowed until MakeShot quits, by the pid of the program that started the MCP process.
     private static var allowedClients: Set<Client> = []
     private static var deniedClients: Set<Client> = []
 
@@ -176,7 +176,7 @@ final class AgentServer {
         Focus.take()
         let alert = NSAlert()
         alert.messageText = "Let “\(name)” take screenshots?"
-        alert.informativeText = "An AI agent started by\n\(parent.path)\n(process \(parent.pid)) wants to use SuperShot to see your screen. If you allow it, this process can take screenshots and read your latest capture until it or SuperShot quits. Each use shows a message."
+        alert.informativeText = "An AI agent started by\n\(parent.path)\n(process \(parent.pid)) wants to use MakeShot to see your screen. If you allow it, this process can take screenshots and read your latest capture until it or MakeShot quits. Each use shows a message."
         let deny = alert.addButton(withTitle: "Don't Allow")
         deny.keyEquivalent = "\r"
         let allow = alert.addButton(withTitle: "Allow")
@@ -199,7 +199,7 @@ final class AgentServer {
 
     static func handle(_ req: [String: Any]) async -> [String: Any] {
         guard Prefs.shared.agentAccess else {
-            return ["ok": false, "error": "Agent access is off. Turn it on in SuperShot → Settings → General."]
+            return ["ok": false, "error": "Agent access is off. Turn it on in MakeShot → Settings → General."]
         }
         switch req["tool"] as? String {
         case "capture_screen":
@@ -242,7 +242,7 @@ final class AgentServer {
     }
 
     private static func permissionError() -> [String: Any] {
-        ["ok": false, "error": "SuperShot could not capture the screen. Check its Screen Recording permission."]
+        ["ok": false, "error": "MakeShot could not capture the screen. Check its Screen Recording permission."]
     }
 
     private static func result(_ shot: Shot, what: String, announce: Bool = true) -> [String: Any] {

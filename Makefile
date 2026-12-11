@@ -1,4 +1,4 @@
-APP      := build/SuperShot.app
+APP      := build/MakeShot.app
 IDENTITY ?= Apple Development
 DEST     ?= $(HOME)/Applications
 
@@ -11,19 +11,19 @@ build:
 app: build
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
-	cp .build/release/SuperShot $(APP)/Contents/MacOS/SuperShot
+	cp .build/release/MakeShot $(APP)/Contents/MacOS/MakeShot
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	cp Resources/AppIcon.icns $(APP)/Contents/Resources/AppIcon.icns
 	codesign --force --options runtime --sign "$(IDENTITY)" $(APP)
 
 install: app
-	-pkill -x SuperShot
+	-pkill -x MakeShot
 	mkdir -p $(DEST)
-	rm -rf $(DEST)/SuperShot.app
-	cp -R $(APP) $(DEST)/SuperShot.app
+	rm -rf $(DEST)/MakeShot.app
+	cp -R $(APP) $(DEST)/MakeShot.app
 
 run: install
-	open $(DEST)/SuperShot.app
+	open $(DEST)/MakeShot.app
 
 clean:
 	rm -rf .build build
