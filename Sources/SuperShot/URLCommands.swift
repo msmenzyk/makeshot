@@ -39,18 +39,34 @@ enum URLCommands {
     }
 
     /// Asks once whether links may control SuperShot; any web page can try to open a supershot:// link.
-    static func allowed() -> Bool {
+    /// "Don't Allow" is the default button and "Allow" has no key equivalent, so a stray Return can never grant it.
+    static func allowed(for command: Command) -> Bool {
         let prefs = Prefs.shared
         if prefs.urlSchemeDecided { return prefs.urlSchemeAllowed }
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "Allow supershot:// links?"
-        alert.informativeText = "Scripts, Raycast, Shortcuts and AI agents can start captures and recordings with links. Web pages can try too, but your browser asks first. You can change this in Settings → General."
-        alert.addButton(withTitle: "Allow")
-        alert.addButton(withTitle: "Don't Allow")
-        let ok = alert.runModal() == .alertFirstButtonReturn
+        alert.informativeText = """
+        Something asked SuperShot to \(describe(command)).
+
+        Allow this only if you set it up yourself (a script, Raycast, Shortcuts or an AI agent). \
+        You can change this later in Settings → General.
+        """
+        let deny = alert.addButton(withTitle: "Don't Allow")
+        deny.keyEquivalent = "\r"
+        let allow = alert.addButton(withTitle: "Allow")
+        allow.keyEquivalent = ""
+        let ok = alert.runModal() == .alertSecondButtonReturn
         prefs.urlSchemeAllowed = ok
         prefs.urlSchemeDecided = true
         return ok
+    }
+
+    static func describe(_ command: Command) -> String {
+        switch command {
+        case let .action(a): a.title.lowercased()
+        case let .annotate(url): "open \(url.lastPathComponent) in the editor"
+        case .settings: "open Settings"
+        }
     }
 }
