@@ -52,7 +52,7 @@ struct KeyCombo: Codable, Equatable {
 }
 
 enum HotKeyAction: String, CaseIterable, Identifiable {
-    case area, window, fullscreen, ocr, record, previousArea, timer, allInOne
+    case area, window, fullscreen, ocr, record, previousArea, timer, allInOne, agent
     var id: String { rawValue }
 
     var title: String {
@@ -65,6 +65,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .previousArea: "Capture Previous Area"
         case .timer: "Self-Timer Capture"
         case .allInOne: "All-In-One"
+        case .agent: "Capture for Agent (copy path)"
         }
     }
 
@@ -78,6 +79,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .previousArea: "arrow.counterclockwise.square"
         case .timer: "timer"
         case .allInOne: "square.grid.2x2"
+        case .agent: "terminal"
         }
     }
 
@@ -93,6 +95,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .previousArea: return KeyCombo(key: kVK_ANSI_6, mods: m)
         case .timer: return nil
         case .allInOne: return KeyCombo(key: kVK_ANSI_1, mods: m)
+        case .agent: return KeyCombo(key: kVK_ANSI_A, mods: m)
         }
     }
 }

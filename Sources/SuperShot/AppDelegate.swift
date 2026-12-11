@@ -165,6 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         case .previousArea: capturePreviousArea()
         case .timer: captureWithTimer()
         case .allInOne: AllInOne.toggle { [weak self] picked in self?.run(picked) }
+        case .agent: captureForAgent()
         }
     }
 
@@ -330,6 +331,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             }
             handle(shot)
         }
+    }
+
+    /// Select an area, save it, and copy the file path, ready to paste into Claude Code or Codex.
+    func captureForAgent() {
+        SelectionController.start(mode: .area) { [weak self] shot in
+            guard let self, let shot else { return }
+            let folder = self.prefs.afterSave ? Output.folder : FileManager.default.temporaryDirectory
+            guard let file = Output.save(shot, to: Output.uniqueURL(folder.appendingPathComponent(Output.fileName(for: shot)))) else { return }
+            if self.prefs.keepHistory { History.shared.add(file, video: false) }
+            Output.copy(text: AppDelegate.agentPath(file))
+            Toast.show("Path copied, paste it into your agent")
+        }
+    }
+
+    /// Plain path, quoted when it has spaces, so terminals and agents read it as one argument.
+    static func agentPath(_ url: URL) -> String {
+        url.path.contains(" ") ? "\"\(url.path)\"" : url.path
     }
 
     func captureText() {
