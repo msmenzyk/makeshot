@@ -75,7 +75,7 @@ final class SelectionController {
             w.onModeChange = { [weak self] m in self?.windows.forEach { $0.view.mode = m } }
             windows.append(w)
         }
-        NSApp.activate(ignoringOtherApps: true)
+        Focus.take()
         for w in windows { w.orderFrontRegardless() }
         let mouse = NSEvent.mouseLocation
         (windows.first { $0.frame.contains(mouse) } ?? windows.first)?.makeKey()
@@ -91,6 +91,7 @@ final class SelectionController {
     private func finish(_ shot: Shot?) {
         if pickCompletion != nil { finishPick(nil); return }
         windows.forEach { $0.orderOut(nil) }
+        Focus.restore()
         windows.removeAll()
         let done = completion
         completion = nil

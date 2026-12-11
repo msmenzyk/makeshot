@@ -99,7 +99,7 @@ final class QuickCard: NSPanel {
     }
 
     func saveAs() {
-        NSApp.activate(ignoringOtherApps: true)
+        Focus.take()
         if isVideo, let file {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [file.pathExtension == "gif" ? .gif : .mpeg4Movie]

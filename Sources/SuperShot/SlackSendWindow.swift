@@ -7,7 +7,7 @@ enum SlackSendWindow {
     private static var window: NSWindow?
 
     static func show(file: URL, onSent: (() -> Void)? = nil) {
-        NSApp.activate(ignoringOtherApps: true)
+        Focus.take()
         guard !SlackAccounts.shared.workspaces.isEmpty else {
             Toast.show("Connect a Slack workspace first (Settings → Slack)")
             SettingsWindow.show(tab: .slack)

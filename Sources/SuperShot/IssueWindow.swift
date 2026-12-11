@@ -7,7 +7,7 @@ enum IssueWindow {
     private static var window: NSWindow?
 
     static func show(shot: Shot) {
-        NSApp.activate()
+        Focus.take()
         window?.close()
         let view = IssueView(shot: shot) { window?.close() }
         let w = NSWindow(contentViewController: NSHostingController(rootView: view.environmentObject(Prefs.shared)))

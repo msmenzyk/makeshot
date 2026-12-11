@@ -173,7 +173,7 @@ final class AgentServer {
         if allowedClients.contains(parent) { return true }
         if deniedClients.contains(parent) { return false }
         let name = (parent.path as NSString).lastPathComponent
-        NSApp.activate()
+        Focus.take()
         let alert = NSAlert()
         alert.messageText = "Let “\(name)” take screenshots?"
         alert.informativeText = "An AI agent started by\n\(parent.path)\n(process \(parent.pid)) wants to use SuperShot to see your screen. If you allow it, this process can take screenshots and read your latest capture until it or SuperShot quits. Each use shows a message."

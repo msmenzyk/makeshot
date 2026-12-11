@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         installEditMenu()
+        Focus.watchWindows()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = AppDelegate.menuBarGlyph()
 
@@ -63,6 +64,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             annotate(URL(fileURLWithPath: args[i + 1]))
         }
         if args.contains("--about") { About.show() }
+        // `--focus-test <file>`: open About, close it, then write which app is in front (it should not be SuperShot).
+        if let i = args.firstIndex(of: "--focus-test"), i + 1 < args.count {
+            let out = args[i + 1]
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                About.show()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                    let during = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+                    NSApp.windows.filter { $0.styleMask.contains(.titled) && $0.isVisible }.forEach { $0.close() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        let after = NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"
+                        try? "during=\(during) after=\(after)\n".write(toFile: out, atomically: true, encoding: .utf8)
+                    }
+                }
+            }
+        }
         if args.contains("--settings-slack") { SettingsWindow.show(tab: .slack) }
         if args.contains("--all-in-one") { run(.allInOne) }
         if let i = args.firstIndex(of: "--slack-send"), i + 1 < args.count {
@@ -472,7 +488,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     }
 
     @objc private func annotateFile() {
-        NSApp.activate(ignoringOtherApps: true)
+        Focus.take()
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.directoryURL = Output.folder

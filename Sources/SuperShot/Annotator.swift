@@ -23,7 +23,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     static func open(_ shot: Shot, onDone: @escaping (Shot) -> Void) {
         let a = Annotator(shot: shot, onDone: onDone)
         open.append(a)
-        NSApp.activate(ignoringOtherApps: true)
+        Focus.take()
         a.window?.makeKeyAndOrderFront(nil)
         a.window?.makeFirstResponder(a.canvas)
         a.zoomToFit()
