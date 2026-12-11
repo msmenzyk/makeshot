@@ -66,6 +66,7 @@ final class SelectionController {
             }
             if pickCompletion != nil {
                 w.view.picksRect = true
+                w.view.showsMagnifier = false
                 w.onPick = { [weak self] r in
                     let rect = CGRect(x: r.minX, y: screen.frame.height - r.maxY, width: r.width, height: r.height)
                     self?.finishPick((screen, rect.intersection(CGRect(origin: .zero, size: screen.frame.size))))

@@ -53,6 +53,8 @@ enum AllInOne {
 /// Borderless panel that can take key presses (Esc and number keys).
 final class KeyPanel: NSPanel {
     var onKey: ((NSEvent) -> Bool)?
+    /// The All-In-One bar closes like a menu when you click elsewhere; other panels set this to false.
+    var closesOnResign = true
     override var canBecomeKey: Bool { true }
     override func keyDown(with event: NSEvent) {
         if onKey?(event) != true { super.keyDown(with: event) }
@@ -60,7 +62,7 @@ final class KeyPanel: NSPanel {
     override func resignKey() {
         super.resignKey()
         // Clicking elsewhere closes the bar, like a menu.
-        MainActor.assumeIsolated { if self.isVisible { AllInOne.close() } }
+        MainActor.assumeIsolated { if self.closesOnResign && self.isVisible { AllInOne.close() } }
     }
 }
 

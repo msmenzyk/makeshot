@@ -40,13 +40,60 @@ final class RecordingController: ObservableObject {
         SelectionController.pickRect { [weak self] result in
             guard let self, let (screen, rect) = result, rect.width >= 8, rect.height >= 8 else { return }
             self.area = (screen, rect)
-            let seconds = Prefs.shared.recordCountdown
-            if seconds > 0 {
-                Countdown.run(seconds: seconds, centeredIn: self.globalRect(screen, rect)) { self.start() }
-            } else {
-                self.start()
+            // The mask shows what will be recorded; nothing starts until the user confirms.
+            self.showFrame(screen: screen, rect: rect)
+            self.showConfirm(screen: screen, rect: rect)
+        }
+    }
+
+    /// Called from the confirm bar: count down (if set), then record.
+    func confirmStart() {
+        guard let (screen, rect) = area, !isRecording else { return }
+        hideConfirm()
+        let seconds = Prefs.shared.recordCountdown
+        if seconds > 0 {
+            Countdown.run(seconds: seconds, centeredIn: globalRect(screen, rect)) { self.start() }
+        } else {
+            start()
+        }
+    }
+
+    /// Called from the confirm bar: drop the area without recording.
+    func cancelBeforeStart() {
+        hideConfirm()
+        hideChrome()
+        area = nil
+    }
+
+    private var confirmPanel: NSPanel?
+
+    private func showConfirm(screen: NSScreen, rect: CGRect) {
+        let host = NSHostingView(rootView: ConfirmBar().environmentObject(self))
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        let p = KeyPanel(contentRect: NSRect(origin: barOrigin(screen: screen, rect: rect, size: size), size: size),
+                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.level = .statusBar
+        p.closesOnResign = false
+        p.contentView = host
+        p.onKey = { [weak self] e in
+            switch e.keyCode {
+            case 36, 76: self?.confirmStart(); return true // Return
+            case 53: self?.cancelBeforeStart(); return true // Esc
+            default: return false
             }
         }
+        NSApp.activate()
+        p.makeKeyAndOrderFront(nil)
+        confirmPanel = p
+    }
+
+    private func hideConfirm() {
+        confirmPanel?.orderOut(nil)
+        confirmPanel = nil
     }
 
     private func start() {
@@ -56,7 +103,7 @@ final class RecordingController: ObservableObject {
         try? FileManager.default.createDirectory(at: Output.folder, withIntermediateDirectories: true)
         let rec = Recorder(url: url)
         recorder = rec
-        showFrame(screen: screen, rect: rect)
+        if frameWindow == nil { showFrame(screen: screen, rect: rect) }
         let options = Recorder.Options(cursor: prefs.recordCursor, fullResolution: prefs.recordFullResolution, fps: prefs.recordFPS,
                                        systemAudio: prefs.recordSystemAudio, microphone: prefs.recordMicrophone)
         let displayID = Capture.displayID(of: screen)
@@ -180,32 +227,42 @@ final class RecordingController: ObservableObject {
         return NSRect(x: f.minX + rect.minX, y: f.minY + f.height - rect.maxY, width: rect.width, height: rect.height)
     }
 
+    /// Dims everything outside the recorded area for the whole recording. Clicks pass through,
+    /// and SuperShot's own windows are left out of the video, so the mask is never recorded.
     private func showFrame(screen: NSScreen, rect: CGRect) {
-        let w = NSWindow(contentRect: globalRect(screen, rect).insetBy(dx: -3, dy: -3), styleMask: .borderless,
-                         backing: .buffered, defer: false)
+        frameWindow?.orderOut(nil)
+        let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         w.isOpaque = false
         w.backgroundColor = .clear
         w.ignoresMouseEvents = true
         w.level = .statusBar
         w.hasShadow = false
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        w.contentView = FrameView()
+        let mask = MaskView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        let g = globalRect(screen, rect)
+        mask.hole = g.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
+        w.contentView = mask
         w.orderFrontRegardless()
         frameWindow = w
     }
 
     /// Control bar under the area, or above it when there is no room below. Not recorded: SuperShot's windows are excluded.
+    /// Under the area, or above it when there is no room below, or inside at the bottom for a full-screen area.
+    private func barOrigin(screen: NSScreen, rect: CGRect, size: NSSize) -> NSPoint {
+        let area = globalRect(screen, rect)
+        let vf = screen.visibleFrame
+        var y = area.minY - size.height - 12
+        if y < vf.minY { y = area.maxY + 12 }
+        if y + size.height > vf.maxY { y = area.minY + 12 }
+        let x = min(max(area.midX - size.width / 2, vf.minX + 8), vf.maxX - size.width - 8)
+        return NSPoint(x: x, y: y)
+    }
+
     private func showBar(screen: NSScreen, rect: CGRect) {
         let host = NSHostingView(rootView: RecordingBar().environmentObject(self))
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
-        let area = globalRect(screen, rect)
-        let vf = screen.visibleFrame
-        var y = area.minY - size.height - 12
-        if y < vf.minY { y = min(area.maxY + 12, vf.maxY - size.height) }
-        if y < vf.minY { y = area.minY + 12 } // full-screen area: inside, at the bottom
-        let x = min(max(area.midX - size.width / 2, vf.minX + 8), vf.maxX - size.width - 8)
-        let p = NSPanel(contentRect: NSRect(x: x, y: y, width: size.width, height: size.height),
+        let p = NSPanel(contentRect: NSRect(origin: barOrigin(screen: screen, rect: rect, size: size), size: size),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
@@ -292,13 +349,44 @@ private struct BarIcon: View {
     }
 }
 
-/// Dashed red line just outside the recorded area.
-private final class FrameView: NSView {
+/// Dimmed screen with the recorded area left clear and a dashed red edge around it.
+final class MaskView: NSView {
+    var hole: NSRect = .zero { didSet { needsDisplay = true } }
+
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(rect: bounds.insetBy(dx: 1.5, dy: 1.5))
-        path.lineWidth = 2
-        path.setLineDash([6, 4], count: 2, phase: 0)
+        let dim = NSBezierPath(rect: bounds)
+        dim.append(NSBezierPath(rect: hole))
+        dim.windingRule = .evenOdd
+        NSColor.black.withAlphaComponent(0.5).setFill()
+        dim.fill()
+        let edge = NSBezierPath(rect: hole.insetBy(dx: -1.5, dy: -1.5))
+        edge.lineWidth = 2
+        edge.setLineDash([6, 4], count: 2, phase: 0)
         NSColor.systemRed.setStroke()
-        path.stroke()
+        edge.stroke()
+    }
+}
+
+/// Shown after the area is picked: nothing records until Record (or Return) is pressed.
+struct ConfirmBar: View {
+    @EnvironmentObject var rc: RecordingController
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text("Record this area?").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+            Button("Cancel") { rc.cancelBeforeStart() }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.8))
+            Button { rc.confirmStart() } label: {
+                Label("Record", systemImage: "record.circle.fill")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).fixedSize()
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Color.red).clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            Text("↩ record · esc cancel").font(.system(size: 10)).foregroundStyle(Brand.zinc)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(Brand.ink.opacity(0.92))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }

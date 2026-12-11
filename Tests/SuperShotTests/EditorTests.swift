@@ -408,3 +408,19 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(AgentServer.isBlocked(app: "Bitwarden", bundle: "com.bitwarden.desktop"))
     #expect(!AgentServer.isBlocked(app: "Google Chrome", bundle: "com.google.Chrome"))
 }
+
+@MainActor @Test func recordingMaskDimsOnlyOutsideTheArea() {
+    let v = MaskView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    v.hole = NSRect(x: 100, y: 100, width: 200, height: 100)
+    let bg = NSView(frame: v.frame)
+    bg.wantsLayer = true
+    bg.layer?.backgroundColor = NSColor.white.cgColor
+    bg.addSubview(v)
+    let rep = bg.bitmapImageRepForCachingDisplay(in: bg.bounds)!
+    bg.cacheDisplay(in: bg.bounds, to: rep)
+    let img = rep.cgImage!
+    let k = CGFloat(img.width) / 400
+    func r(_ x: CGFloat, _ y: CGFloat) -> Int { pixel(img, Int(x * k), Int((300 - y) * k)).r }
+    #expect(r(200, 150) > 245)          // inside: untouched
+    #expect(r(20, 20) < 150)            // outside: dimmed
+}
