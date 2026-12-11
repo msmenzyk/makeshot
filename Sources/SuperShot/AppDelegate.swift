@@ -133,6 +133,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         return img
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            guard let cmd = URLCommands.parse(url) else {
+                Toast.show("Unknown link: \(url.absoluteString)")
+                continue
+            }
+            guard URLCommands.allowed() else { return }
+            switch cmd {
+            case let .action(a): run(a)
+            case let .annotate(file): annotate(file)
+            case .settings: SettingsWindow.show()
+            }
+        }
+    }
+
     /// Opening SuperShot again (Finder, Spotlight, Raycast) shows Settings, in case the menu bar icon is hidden.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         SettingsWindow.show()

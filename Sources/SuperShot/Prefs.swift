@@ -112,7 +112,7 @@ final class Prefs: ObservableObject {
             "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
-            "recordCursor": true, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
+            "recordCursor": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
 
@@ -152,6 +152,9 @@ final class Prefs: ObservableObject {
     var recordShowKeystrokes: Bool { get { d.bool(forKey: "recordShowKeystrokes") } set { set(newValue, "recordShowKeystrokes") } }
     var recordSystemAudio: Bool { get { d.bool(forKey: "recordSystemAudio") } set { set(newValue, "recordSystemAudio") } }
     var recordMicrophone: Bool { get { d.bool(forKey: "recordMicrophone") } set { set(newValue, "recordMicrophone") } }
+    /// supershot:// links: asked once, then remembered.
+    var urlSchemeAllowed: Bool { get { d.bool(forKey: "urlSchemeAllowed") } set { set(newValue, "urlSchemeAllowed") } }
+    var urlSchemeDecided: Bool { get { d.bool(forKey: "urlSchemeDecided") } set { set(newValue, "urlSchemeDecided") } }
     var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
     /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
