@@ -151,3 +151,15 @@ final class CanvasHarness {
     h.canvas.applyStyle(key: "size") { $0.size = 2 }
     #expect(h.canvas.state.marks.first?.style.size == 2)
 }
+
+@MainActor @Test func redactionsAreSolidAndOneUndoStep() {
+    let h = CanvasHarness()
+    h.canvas.addRedactions([CGRect(x: 10, y: 10, width: 50, height: 20), CGRect(x: 100, y: 40, width: 80, height: 20)])
+    #expect(h.canvas.state.marks.count == 2)
+    #expect(h.canvas.state.marks.allSatisfy { $0.style.filled && $0.style.color == .black })
+    let out = Renderer.export(h.canvas.shot.image, state: h.canvas.state, scale: 1)!
+    // Fully covered: the box is black all the way through, nothing of the white image shows.
+    #expect(pixel(out, 35, 20).r < 10 && pixel(out, 140, 50).r < 10)
+    h.key(6, "z", cmd: true)
+    #expect(h.canvas.state.marks.isEmpty)
+}

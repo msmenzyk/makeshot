@@ -50,7 +50,7 @@ enum Redactor {
                 for hit in find(in: cand.string) {
                     guard let box = try? cand.boundingBox(for: hit.range)?.boundingBox else { continue }
                     let r = CGRect(x: box.minX * w, y: (1 - box.maxY) * h, width: box.width * w, height: box.height * h)
-                    out.append(r.insetBy(dx: -3, dy: -3).integral)
+                    out.append(r.insetBy(dx: -6, dy: -5).integral)
                 }
             }
             return out
