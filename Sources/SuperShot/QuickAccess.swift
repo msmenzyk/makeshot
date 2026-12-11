@@ -72,7 +72,8 @@ final class QuickCard: NSPanel {
     private static func size(for shot: Shot) -> NSSize {
         let w: CGFloat = 240
         let aspect = shot.pointSize.height / max(shot.pointSize.width, 1)
-        return NSSize(width: w, height: max(110, min(200, w * aspect)))
+        // Tall enough for the four action buttons in the middle.
+        return NSSize(width: w, height: max(140, min(200, w * aspect)))
     }
 
     override var canBecomeKey: Bool { true }
@@ -119,6 +120,11 @@ final class QuickCard: NSPanel {
     }
 
     func pin() { PinWindow.pin(shot); onClose?() }
+
+    func sendToSlack() {
+        guard let url = fileForDrag() else { return }
+        SlackSendWindow.show(file: url) { [weak self] in self?.onClose?() }
+    }
 
     /// Classic macOS share menu (AirDrop, Mail, Messages, Notes and apps with a share extension).
     func share(from view: NSView) {
@@ -198,10 +204,12 @@ final class CardView: NSView, NSDraggingSource {
         let save = makeTextButton("Save as…") { [weak self] in self?.card?.saveAs() }
         let share = makeTextButton("Share…") {}
         (share as? ActionButton)?.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
-        copy.frame = NSRect(x: frame.midX - 52, y: frame.midY + 17, width: 104, height: 26)
-        save.frame = NSRect(x: frame.midX - 52, y: frame.midY - 13, width: 104, height: 26)
-        share.frame = NSRect(x: frame.midX - 52, y: frame.midY - 43, width: 104, height: 26)
-        buttons = [close, pin, edit, finder, copy, save, share]
+        let slack = makeTextButton("Slack…") { [weak self] in self?.card?.sendToSlack() }
+        copy.frame = NSRect(x: frame.midX - 52, y: frame.midY + 31, width: 104, height: 26)
+        save.frame = NSRect(x: frame.midX - 52, y: frame.midY + 1, width: 104, height: 26)
+        share.frame = NSRect(x: frame.midX - 52, y: frame.midY - 29, width: 104, height: 26)
+        slack.frame = NSRect(x: frame.midX - 52, y: frame.midY - 59, width: 104, height: 26)
+        buttons = [close, pin, edit, finder, copy, save, share, slack]
         buttons.forEach { $0.isHidden = true; addSubview($0) }
     }
 

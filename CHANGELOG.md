@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Send to Slack from the card, the editor and the menu: workspace, searchable channels and people, recent channels first, optional message. Several workspaces, tokens in the Keychain.
+- Share button (macOS share menu) on cards and in the editor.
 - Screen recording to MP4 (⇧⌘5): pick an area or a window, red frame around it, stop button with a timer in the menu bar, GIF export from the card. Settings for cursor, Retina resolution and frame rate.
 - Capture an area, a window or the full screen with ⇧⌘ shortcuts, and OCR to the clipboard.
 - Quick Access cards after each capture: copy, save, drag, pin, annotate.
