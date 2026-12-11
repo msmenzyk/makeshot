@@ -120,6 +120,7 @@ final class OverlayWindow: NSWindow {
         view.screenOrigin = screen.frame.origin
         view.mode = mode
         view.allowWindowMode = allowWindowMode
+        view.showsMagnifier = Prefs.shared.showMagnifier
         view.windows = windows
         view.owner = self
         contentView = view
@@ -141,7 +142,8 @@ final class OverlayView: NSView {
 
     var start: NSPoint? // internal for tests
     var current: NSPoint?
-    private var mouse: NSPoint?
+    var mouse: NSPoint? // internal for tests
+    var showsMagnifier = true
     private var tracking: NSTrackingArea?
 
     override var acceptsFirstResponder: Bool { true }
@@ -203,6 +205,8 @@ final class OverlayView: NSView {
                                              NSPoint(x: m.x, y: 0), NSPoint(x: m.x, y: bounds.height)])
         }
 
+        if mode == .area, showsMagnifier, let m = mouse { drawMagnifier(at: m, ctx: ctx) }
+
         if allowWindowMode {
             let verb = picksRect ? "to record" : "to select"
             let hint = mode == .area ? "Drag \(verb) · Space: window · Esc: cancel" : "Click a window \(verb) · Space: area · Esc: cancel"
@@ -216,6 +220,61 @@ final class OverlayView: NSView {
         if p.y < 8 { p.y = r.minY + 8 }
         if p.x > bounds.width - 120 { p.x = r.maxX - 120 }
         drawPill(text, at: p, centered: false)
+    }
+
+    static let loupeSize: CGFloat = 128
+    static let loupeZoom: CGFloat = 8 // points per screen pixel inside the loupe
+
+    /// Where the loupe goes: below-right of the cursor, flipped to stay on screen.
+    func loupeRect(for m: NSPoint) -> NSRect {
+        let size = OverlayView.loupeSize, gap: CGFloat = 24
+        var x = m.x + gap, y = m.y - gap - size
+        if x + size > bounds.maxX { x = m.x - gap - size }
+        if y < bounds.minY + 30 { y = m.y + gap }
+        return NSRect(x: x, y: y, width: size, height: size)
+    }
+
+    /// Zoomed view of the frozen screen around the cursor, with a pixel grid and the cursor pixel marked.
+    private func drawMagnifier(at m: NSPoint, ctx: CGContext) {
+        let r = loupeRect(for: m)
+        let pixels = Int(OverlayView.loupeSize / OverlayView.loupeZoom) | 1 // odd, so one pixel sits in the middle
+        let cx = Int(m.x * scale), cy = Int((bounds.height - m.y) * scale)
+        let src = CGRect(x: cx - pixels / 2, y: cy - pixels / 2, width: pixels, height: pixels)
+        let cell = r.width / CGFloat(pixels)
+
+        ctx.saveGState()
+        let circle = CGPath(ellipseIn: r, transform: nil)
+        ctx.addPath(circle)
+        ctx.clip()
+        ctx.setFillColor(NSColor.black.cgColor)
+        ctx.fill(r)
+        // Pixels outside the screen stay black; the visible part is drawn where it belongs in the grid.
+        let clipped = src.intersection(CGRect(x: 0, y: 0, width: frozen.width, height: frozen.height))
+        if !clipped.isNull, let part = frozen.cropping(to: clipped) {
+            let dx = (clipped.minX - src.minX) * cell, dyTop = (clipped.minY - src.minY) * cell
+            let dest = CGRect(x: r.minX + dx, y: r.maxY - dyTop - clipped.height * cell,
+                              width: clipped.width * cell, height: clipped.height * cell)
+            ctx.interpolationQuality = .none
+            ctx.draw(part, in: dest)
+        }
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.12).cgColor)
+        ctx.setLineWidth(0.5)
+        for i in 1..<pixels {
+            let o = CGFloat(i) * cell
+            ctx.strokeLineSegments(between: [CGPoint(x: r.minX + o, y: r.minY), CGPoint(x: r.minX + o, y: r.maxY),
+                                             CGPoint(x: r.minX, y: r.minY + o), CGPoint(x: r.maxX, y: r.minY + o)])
+        }
+        let mid = CGFloat(pixels / 2) * cell
+        ctx.setStrokeColor(NSColor.white.cgColor)
+        ctx.setLineWidth(1.5)
+        ctx.stroke(CGRect(x: r.minX + mid, y: r.minY + mid, width: cell, height: cell))
+        ctx.restoreGState()
+
+        ctx.addPath(circle)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.9).cgColor)
+        ctx.setLineWidth(2)
+        ctx.strokePath()
+        drawPill("\(cx), \(cy)", at: NSPoint(x: r.midX, y: r.minY - 26), centered: true)
     }
 
     private func drawPill(_ text: String, at p: NSPoint, centered: Bool) {

@@ -260,6 +260,7 @@ private struct ScreenshotsTab: View {
             }
             Section("Cursor") {
                 Toggle("Include the mouse cursor in screenshots", isOn: Binding(get: { p.captureCursor }, set: { p.captureCursor = $0 }))
+                Toggle("Show the magnifier while selecting an area", isOn: Binding(get: { p.showMagnifier }, set: { p.showMagnifier = $0 }))
             }
             Section("Window capture") {
                 Toggle("Include window shadow", isOn: Binding(get: { p.windowShadow }, set: { p.windowShadow = $0 }))

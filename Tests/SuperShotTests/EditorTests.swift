@@ -222,3 +222,27 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
         Countdown.run(seconds: 1, centeredIn: NSRect(x: 0, y: 0, width: 200, height: 200)) { cont.resume() }
     }
 }
+
+@MainActor @Test func magnifierShowsTheAreaAroundTheCursorUpright() {
+    // Left half red, right half blue; the lower half of the screen (CG bottom) also tinted green.
+    let ctx = CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(NSColor.red.cgColor); ctx.fill(CGRect(x: 0, y: 200, width: 300, height: 200))
+    ctx.setFillColor(NSColor.blue.cgColor); ctx.fill(CGRect(x: 300, y: 200, width: 300, height: 200))
+    ctx.setFillColor(NSColor.green.cgColor); ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 200))
+    let v = OverlayView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+    v.frozen = ctx.makeImage()!
+    v.scale = 1
+    v.allowWindowMode = false
+    v.mouse = NSPoint(x: 300, y: 200)
+    let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+    v.cacheDisplay(in: v.bounds, to: rep)
+    let img = rep.cgImage!
+    let k = CGFloat(img.width) / v.bounds.width
+    func at(_ x: CGFloat, _ y: CGFloat) -> (r: Int, g: Int, b: Int) { pixel(img, Int(x * k), Int((v.bounds.height - y) * k)) }
+    let l = v.loupeRect(for: v.mouse!)
+    let upperLeft = at(l.minX + 40, l.maxY - 40), upperRight = at(l.maxX - 40, l.maxY - 40), lower = at(l.midX, l.minY + 25)
+    #expect(upperLeft.r > 200 && upperLeft.b < 60, "upper left should be red, got \(upperLeft)")
+    #expect(upperRight.b > 200 && upperRight.r < 60, "upper right should be blue, got \(upperRight)")
+    #expect(lower.g > 200 && lower.r < 60, "lower part should be green, got \(lower)")
+}
