@@ -22,6 +22,19 @@ final class History {
             .appendingPathComponent("SuperShot/History", isDirectory: true)
     }
 
+    /// A free file name in the private folder, which is created owner-only (0700) and kept out of backups.
+    static func privateFileURL(for name: String) -> URL? {
+        var dir = privateFolder
+        let fm = FileManager.default
+        guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])) != nil
+        else { return nil }
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        return Output.uniqueURL(dir.appendingPathComponent(name))
+    }
+
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
            let list = try? JSONDecoder().decode([Item].self, from: data) { items = list }

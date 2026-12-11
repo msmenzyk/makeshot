@@ -150,6 +150,14 @@ private struct GeneralTab: View {
                 Toggle("Show Quick Access overlay", isOn: Binding(get: { p.afterQuickAccess }, set: { p.afterQuickAccess = $0 }))
                 Toggle("Copy to clipboard", isOn: Binding(get: { p.afterCopy }, set: { p.afterCopy = $0 }))
                 Toggle("Save to folder", isOn: Binding(get: { p.afterSave }, set: { p.afterSave = $0 }))
+                Toggle("Keep recent captures in the menu", isOn: Binding(get: { p.keepHistory }, set: {
+                    p.keepHistory = $0
+                    if !$0 { History.shared.clear() }
+                }))
+                if !p.afterSave && p.keepHistory {
+                    Text("Saving is off, so recent captures are kept in a private folder (only you can read it, not backed up) until they drop off the list or you clear it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Play sound", isOn: Binding(get: { p.playSounds }, set: { p.playSounds = $0 }))
             }
             Section("System") {
