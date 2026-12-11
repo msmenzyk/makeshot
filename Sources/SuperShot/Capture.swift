@@ -13,7 +13,7 @@ enum Capture {
     }
 
     /// Full-resolution image of one screen, without the cursor and without Shot's own windows.
-    static func screen(_ screen: NSScreen) async throws -> CGImage {
+    static func screen(_ screen: NSScreen, cursor: Bool = false) async throws -> CGImage {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         let id = displayID(of: screen)
         guard let display = content.displays.first(where: { $0.displayID == id }) else { throw CaptureError.noDisplay }
@@ -27,15 +27,15 @@ enum Capture {
         let scale = screen.backingScaleFactor
         config.width = Int(CGFloat(display.width) * scale)
         config.height = Int(CGFloat(display.height) * scale)
-        config.showsCursor = false
+        config.showsCursor = cursor
         config.captureResolution = .best
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
     /// A rectangle of a display, captured now. `rect` is in display points with a top-left origin.
-    static func area(display id: CGDirectDisplayID, rect: CGRect) async throws -> Shot {
+    static func area(display id: CGDirectDisplayID, rect: CGRect, cursor: Bool = false) async throws -> Shot {
         guard let screen = NSScreen.screens.first(where: { displayID(of: $0) == id }) else { throw CaptureError.noDisplay }
-        let image = try await self.screen(screen)
+        let image = try await self.screen(screen, cursor: cursor)
         let s = screen.backingScaleFactor
         let px = CGRect(x: rect.minX * s, y: rect.minY * s, width: rect.width * s, height: rect.height * s).integral
         guard let cropped = image.cropping(to: px) else { throw CaptureError.noDisplay }
@@ -43,14 +43,14 @@ enum Capture {
     }
 
     /// One window on its own, with transparent corners and its shadow.
-    static func window(id: CGWindowID, scale: CGFloat, shadow: Bool) async throws -> CGImage {
+    static func window(id: CGWindowID, scale: CGFloat, shadow: Bool, cursor: Bool = false) async throws -> CGImage {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: { $0.windowID == id }) else { throw CaptureError.noWindow }
         let filter = SCContentFilter(desktopIndependentWindow: window)
         let config = SCStreamConfiguration()
         config.width = Int(window.frame.width * scale)
         config.height = Int(window.frame.height * scale)
-        config.showsCursor = false
+        config.showsCursor = cursor
         config.captureResolution = .best
         config.ignoreShadowsSingleWindow = !shadow
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)

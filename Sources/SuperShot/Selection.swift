@@ -45,9 +45,10 @@ final class SelectionController {
 
     private func show(mode: SelectMode, allowWindowMode: Bool) async {
         var frozen: [(NSScreen, CGImage)] = []
+        let cursor = Prefs.shared.captureCursor
         for screen in NSScreen.screens {
             do {
-                frozen.append((screen, try await Capture.screen(screen)))
+                frozen.append((screen, try await Capture.screen(screen, cursor: cursor)))
             } catch {
                 NSLog("SuperShot: screen capture failed: \(error)")
                 Toast.show("Screen capture failed. Check Screen Recording permission.")
@@ -263,13 +264,13 @@ final class OverlayView: NSView {
         case .window:
             guard let w = hoveredWindow else { return }
             if picksRect { owner?.onPick?(w.rect); return }
-            let s = scale, shadow = Prefs.shared.windowShadow
+            let s = scale, shadow = Prefs.shared.windowShadow, cursor = Prefs.shared.captureCursor
             let finish = owner?.onFinish
             // Taken now: an open menu closes as soon as SuperShot becomes active.
             let fallback = cropFrozen(w.rect)
             owner?.orderOut(nil)
             Task { @MainActor in
-                if let img = try? await Capture.window(id: w.id, scale: s, shadow: shadow) {
+                if let img = try? await Capture.window(id: w.id, scale: s, shadow: shadow, cursor: cursor) {
                     finish?(Shot(image: img, scale: s))
                 } else {
                     NSLog("SuperShot: live window capture failed, using the frozen screen")
