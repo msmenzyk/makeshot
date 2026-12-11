@@ -258,6 +258,9 @@ private struct ScreenshotsTab: View {
                 Toggle("Use UTC time in file name", isOn: Binding(get: { p.utcTime }, set: { p.utcTime = $0 }))
                 Toggle("Add @2x to Retina screenshots", isOn: Binding(get: { p.retinaSuffix }, set: { p.retinaSuffix = $0 }))
             }
+            Section("Cursor") {
+                Toggle("Include the mouse cursor in screenshots", isOn: Binding(get: { p.captureCursor }, set: { p.captureCursor = $0 }))
+            }
             Section("Window capture") {
                 Toggle("Include window shadow", isOn: Binding(get: { p.windowShadow }, set: { p.windowShadow = $0 }))
             }

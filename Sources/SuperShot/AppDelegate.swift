@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
         Task { @MainActor in
             do {
-                handle(Shot(image: try await Capture.screen(screen), scale: screen.backingScaleFactor))
+                handle(Shot(image: try await Capture.screen(screen, cursor: prefs.captureCursor), scale: screen.backingScaleFactor))
             } catch {
                 NSLog("SuperShot: full screen capture failed: \(error)")
                 Toast.show("Screen capture failed. Check Screen Recording permission.")
@@ -258,7 +258,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func captureArea(display: CGDirectDisplayID, rect: CGRect) {
         Task { @MainActor in
-            guard let shot = try? await Capture.area(display: display, rect: rect) else {
+            guard let shot = try? await Capture.area(display: display, rect: rect, cursor: prefs.captureCursor) else {
                 Toast.show("Screen capture failed. Check Screen Recording permission.")
                 return
             }

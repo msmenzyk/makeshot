@@ -109,7 +109,7 @@ final class Prefs: ObservableObject {
             "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
-            "recordCursor": true, "recordFullResolution": false, "recordFPS": 60,
+            "recordCursor": true, "captureCursor": false, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
 
@@ -138,6 +138,8 @@ final class Prefs: ObservableObject {
     var windowShadow: Bool { get { d.bool(forKey: "windowShadow") } set { set(newValue, "windowShadow") } }
     var qaLeft: Bool { get { d.bool(forKey: "qaLeft") } set { set(newValue, "qaLeft") } }
     var qaCloseAfterDrag: Bool { get { d.bool(forKey: "qaCloseAfterDrag") } set { set(newValue, "qaCloseAfterDrag") } }
+    /// Include the mouse cursor in screenshots (off by default, like CleanShot X).
+    var captureCursor: Bool { get { d.bool(forKey: "captureCursor") } set { set(newValue, "captureCursor") } }
     var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
     /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
