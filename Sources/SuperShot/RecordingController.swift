@@ -86,7 +86,7 @@ final class RecordingController: ObservableObject {
             default: return false
             }
         }
-        NSApp.activate()
+        Focus.take()
         p.makeKeyAndOrderFront(nil)
         confirmPanel = p
     }
@@ -94,6 +94,8 @@ final class RecordingController: ObservableObject {
     private func hideConfirm() {
         confirmPanel?.orderOut(nil)
         confirmPanel = nil
+        // Back to the app being recorded, so the user can work in it right away.
+        Focus.restore(after: 0.05)
     }
 
     private func start() {

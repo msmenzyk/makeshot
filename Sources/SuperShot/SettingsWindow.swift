@@ -19,7 +19,7 @@ final class SettingsWindow {
     private static var window: NSWindow?
 
     static func show(tab: SettingsTab? = nil) {
-        NSApp.activate(ignoringOtherApps: true)
+        Focus.take()
         if let tab { SettingsNav.shared.tab = tab }
         if let w = window { w.makeKeyAndOrderFront(nil); return }
         let root = SettingsView()

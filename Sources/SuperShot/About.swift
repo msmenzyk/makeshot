@@ -31,7 +31,7 @@ enum About {
     }
 
     static func show() {
-        NSApp.activate(ignoringOtherApps: true)
+        Focus.take()
         if let window { window.makeKeyAndOrderFront(nil); return }
         let w = NSWindow(contentViewController: NSHostingController(rootView: AboutView()))
         w.styleMask = [.titled, .closable, .fullSizeContentView]

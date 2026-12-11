@@ -39,7 +39,7 @@ enum AllInOne {
             }
             return false
         }
-        NSApp.activate(ignoringOtherApps: true)
+        Focus.take()
         p.makeKeyAndOrderFront(nil)
         panel = p
     }
@@ -47,6 +47,7 @@ enum AllInOne {
     static func close() {
         panel?.orderOut(nil)
         panel = nil
+        Focus.restore()
     }
 }
 

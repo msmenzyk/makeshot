@@ -133,7 +133,7 @@ final class PinWindow: NSPanel {
     }
 
     private func saveAs() {
-        NSApp.activate()
+        Focus.take()
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png, .jpeg]
         panel.nameFieldStringValue = Output.fileName(for: shot)

@@ -45,7 +45,7 @@ enum URLCommands {
     static func allowed(for command: Command) -> Bool {
         let prefs = Prefs.shared
         if prefs.urlSchemeDecided { return prefs.urlSchemeAllowed }
-        NSApp.activate()
+        Focus.take()
         let alert = NSAlert()
         alert.messageText = "Allow supershot:// links?"
         alert.informativeText = """
