@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 import ServiceManagement
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, RecordingMenuTarget {
     private var statusItem: NSStatusItem!
     private var lastShot: Shot?
     private let prefs = Prefs.shared
@@ -72,7 +72,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let ok = (try? await rec.start(screen: Capture.displayID(of: screen), scale: screen.backingScaleFactor,
                                                rect: CGRect(x: 0, y: 0, width: 400, height: 300), options: .init())) != nil
                 NSLog("SuperShot: record test started=\(ok)")
-                try? await Task.sleep(for: .seconds(2))
+                if args.contains("--with-pause") {
+                    // 1 s recorded, 2 s paused, 1 s recorded: the video should last about 2 s.
+                    try? await Task.sleep(for: .seconds(1))
+                    rec.setPaused(true)
+                    try? await Task.sleep(for: .seconds(2))
+                    rec.setPaused(false)
+                    try? await Task.sleep(for: .seconds(1))
+                } else {
+                    try? await Task.sleep(for: .seconds(2))
+                }
                 let out = await rec.stop()
                 let gif = out != nil ? await VideoTools.gif(from: url) : nil
                 NSLog("SuperShot: record test video=\(out?.path ?? "nil") gif=\(gif?.path ?? "nil")")
@@ -198,12 +207,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.imagePosition = .imageLeading
             button.title = " 0:00"
             button.target = self
-            button.action = #selector(stopRecording)
+            button.action = #selector(statusClickedWhileRecording)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             statusItem.length = NSStatusItem.variableLength
             recordTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
                 MainActor.assumeIsolated { button.title = " " + RecordingController.shared.elapsed }
             }
-            Toast.show("Recording. Click ⏹ in the menu bar or press the shortcut again to stop.")
+            Toast.show("Recording. Click ⏹ to stop, right-click it for pause, restart and cancel.")
         } else {
             button.image = AppDelegate.menuBarGlyph()
             button.title = ""
@@ -213,7 +223,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    @objc private func stopRecording() { RecordingController.shared.stop() }
+    /// Left click stops; right click (or ⌃ click) shows pause, restart and cancel.
+    @objc private func statusClickedWhileRecording() {
+        let e = NSApp.currentEvent
+        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true {
+            statusItem.menu = RecordingController.shared.menu(target: self)
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+        } else {
+            stopRecording()
+        }
+    }
+
+    @objc func stopRecording() { RecordingController.shared.stop() }
+    @objc func pauseRecording() { RecordingController.shared.togglePause() }
+    @objc func restartRecording() { RecordingController.shared.restart() }
+    @objc func cancelRecording() { RecordingController.shared.cancel() }
 
     @objc private func runAction(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let a = HotKeyAction(rawValue: raw) else { return }

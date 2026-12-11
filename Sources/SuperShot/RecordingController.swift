@@ -1,21 +1,32 @@
 import AppKit
+import SwiftUI
 
-/// Start and stop screen recordings, show the frame around the recorded area and report state to the menu bar.
+/// Starts and stops screen recordings, shows the frame and the control bar, and reports state to the menu bar.
 @MainActor
-final class RecordingController {
+final class RecordingController: ObservableObject {
     static let shared = RecordingController()
 
     private var recorder: Recorder?
     private var frameWindow: NSWindow?
-    private(set) var startedAt: Date?
+    private var barPanel: NSPanel?
+    private var area: (screen: NSScreen, rect: CGRect)?
+
+    /// Time recorded so far, without pauses.
+    private var recordedBefore: TimeInterval = 0
+    private var runningSince: Date?
+    @Published private(set) var isPaused = false
+    /// Bumped every second while recording, so the bar redraws its clock.
+    @Published private(set) var tick = 0
+    private var clock: Timer?
+
     /// Called with true when recording starts and false when it stops.
     var onStateChange: ((Bool) -> Void)?
 
     var isRecording: Bool { recorder != nil }
 
     var elapsed: String {
-        guard let startedAt else { return "0:00" }
-        let s = Int(Date().timeIntervalSince(startedAt))
+        let total = recordedBefore + (runningSince.map { Date().timeIntervalSince($0) } ?? 0)
+        let s = Int(total)
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
@@ -27,11 +38,13 @@ final class RecordingController {
         guard !isRecording else { return }
         SelectionController.pickRect { [weak self] result in
             guard let self, let (screen, rect) = result, rect.width >= 8, rect.height >= 8 else { return }
-            self.start(screen: screen, rect: rect)
+            self.area = (screen, rect)
+            self.start()
         }
     }
 
-    private func start(screen: NSScreen, rect: CGRect) {
+    private func start() {
+        guard let (screen, rect) = area else { return }
         let prefs = Prefs.shared
         let url = Output.uniqueURL(Output.folder.appendingPathComponent(prefs.fileName(retina: false, ext: "mp4")))
         try? FileManager.default.createDirectory(at: Output.folder, withIntermediateDirectories: true)
@@ -42,29 +55,28 @@ final class RecordingController {
         let displayID = Capture.displayID(of: screen)
         let scale = screen.backingScaleFactor
         Task { @MainActor in
-            // try? keeps this free of a broad catch; the reason is logged by ScreenCaptureKit itself.
+            // try? keeps this free of a broad catch; ScreenCaptureKit logs the reason itself.
             guard (try? await rec.start(screen: displayID, scale: scale, rect: rect, options: options)) != nil else {
                 self.recorder = nil
-                self.hideFrame()
+                self.hideChrome()
                 Toast.show("Recording failed. Check Screen Recording permission.")
                 return
             }
-            self.startedAt = Date()
+            self.recordedBefore = 0
+            self.runningSince = Date()
+            self.isPaused = false
+            self.startClock()
+            self.showBar(screen: screen, rect: rect)
             self.onStateChange?(true)
             if prefs.playSounds { NSSound(named: "Tink")?.play() }
         }
     }
 
     func stop() {
-        guard let rec = recorder else { return }
-        recorder = nil
-        startedAt = nil
-        hideFrame()
-        onStateChange?(false)
+        guard let rec = finishSession() else { return }
         Task { @MainActor in
             guard let url = await rec.stop() else { Toast.show("Nothing was recorded"); return }
-            let poster = await VideoTools.thumbnail(url)
-            if let poster {
+            if let poster = await VideoTools.thumbnail(url) {
                 QuickAccess.shared.showVideo(url, poster: Shot(image: poster, scale: 2))
             } else {
                 Toast.show("Saved \(url.lastPathComponent)")
@@ -72,12 +84,83 @@ final class RecordingController {
         }
     }
 
-    // MARK: Frame around the recorded area
+    func togglePause() {
+        guard let rec = recorder else { return }
+        isPaused.toggle()
+        rec.setPaused(isPaused)
+        if isPaused {
+            recordedBefore += runningSince.map { Date().timeIntervalSince($0) } ?? 0
+            runningSince = nil
+        } else {
+            runningSince = Date()
+        }
+        tick += 1
+    }
+
+    /// Throws the current take away and starts again on the same area.
+    func restart() {
+        guard let rec = finishSession(keepArea: true) else { return }
+        Task { @MainActor in
+            await rec.cancel()
+            self.start()
+        }
+    }
+
+    /// Stops and deletes the recording.
+    func cancel() {
+        guard let rec = finishSession() else { return }
+        Task { @MainActor in
+            await rec.cancel()
+            Toast.show("Recording discarded")
+        }
+    }
+
+    private func finishSession(keepArea: Bool = false) -> Recorder? {
+        guard let rec = recorder else { return nil }
+        recorder = nil
+        runningSince = nil
+        clock?.invalidate()
+        clock = nil
+        hideChrome()
+        if !keepArea { area = nil }
+        onStateChange?(false)
+        return rec
+    }
+
+    private func startClock() {
+        clock?.invalidate()
+        clock = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            MainActor.assumeIsolated { RecordingController.shared.tick += 1 }
+        }
+    }
+
+    /// Same actions as the control bar, for a right-click on the menu bar item.
+    func menu(target: AnyObject) -> NSMenu {
+        let m = NSMenu()
+        func add(_ title: String, _ symbol: String, _ sel: Selector) {
+            let i = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+            i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            i.target = target
+            m.addItem(i)
+        }
+        add("Stop and Save", "stop.fill", #selector(RecordingMenuTarget.stopRecording))
+        add(isPaused ? "Resume" : "Pause", isPaused ? "play.fill" : "pause.fill", #selector(RecordingMenuTarget.pauseRecording))
+        add("Restart", "arrow.counterclockwise", #selector(RecordingMenuTarget.restartRecording))
+        m.addItem(.separator())
+        add("Cancel and Discard", "trash", #selector(RecordingMenuTarget.cancelRecording))
+        return m
+    }
+
+    // MARK: Frame and control bar
+
+    private func globalRect(_ screen: NSScreen, _ rect: CGRect) -> NSRect {
+        let f = screen.frame
+        return NSRect(x: f.minX + rect.minX, y: f.minY + f.height - rect.maxY, width: rect.width, height: rect.height)
+    }
 
     private func showFrame(screen: NSScreen, rect: CGRect) {
-        let f = screen.frame
-        let cocoa = NSRect(x: f.minX + rect.minX, y: f.minY + f.height - rect.maxY, width: rect.width, height: rect.height)
-        let w = NSWindow(contentRect: cocoa.insetBy(dx: -3, dy: -3), styleMask: .borderless, backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: globalRect(screen, rect).insetBy(dx: -3, dy: -3), styleMask: .borderless,
+                         backing: .buffered, defer: false)
         w.isOpaque = false
         w.backgroundColor = .clear
         w.ignoresMouseEvents = true
@@ -89,13 +172,103 @@ final class RecordingController {
         frameWindow = w
     }
 
-    private func hideFrame() {
+    /// Control bar under the area, or above it when there is no room below. Not recorded: SuperShot's windows are excluded.
+    private func showBar(screen: NSScreen, rect: CGRect) {
+        let host = NSHostingView(rootView: RecordingBar().environmentObject(self))
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        let area = globalRect(screen, rect)
+        let vf = screen.visibleFrame
+        var y = area.minY - size.height - 12
+        if y < vf.minY { y = min(area.maxY + 12, vf.maxY - size.height) }
+        if y < vf.minY { y = area.minY + 12 } // full-screen area: inside, at the bottom
+        let x = min(max(area.midX - size.width / 2, vf.minX + 8), vf.maxX - size.width - 8)
+        let p = NSPanel(contentRect: NSRect(x: x, y: y, width: size.width, height: size.height),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.level = .statusBar
+        p.isMovableByWindowBackground = true
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        p.contentView = host
+        p.orderFrontRegardless()
+        barPanel = p
+    }
+
+    private func hideChrome() {
         frameWindow?.orderOut(nil)
         frameWindow = nil
+        barPanel?.orderOut(nil)
+        barPanel = nil
     }
 }
 
-/// Dashed red line just outside the recorded area. SuperShot's own windows are excluded from the video.
+/// Selectors for the right-click menu on the menu bar item.
+@MainActor @objc protocol RecordingMenuTarget {
+    func stopRecording()
+    func pauseRecording()
+    func restartRecording()
+    func cancelRecording()
+}
+
+struct RecordingBar: View {
+    @EnvironmentObject var rc: RecordingController
+
+    var body: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Circle().fill(rc.isPaused ? Color.orange : Color.red).frame(width: 9, height: 9)
+                Text(rc.elapsed)
+                    .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white)
+                    .id(rc.tick)
+            }
+            .padding(.horizontal, 8)
+            BarIcon(symbol: rc.isPaused ? "play.fill" : "pause.fill", help: rc.isPaused ? "Resume" : "Pause") { rc.togglePause() }
+            BarIcon(symbol: "arrow.counterclockwise", help: "Restart") { rc.restart() }
+            BarIcon(symbol: "trash", help: "Cancel and discard") { rc.cancel() }
+            Button { rc.stop() } label: {
+                Label("Stop", systemImage: "stop.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .fixedSize()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Color.red)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .help("Stop and save")
+        }
+        .padding(6)
+        .background(Brand.ink.opacity(0.92))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct BarIcon: View {
+    let symbol: String
+    let help: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(hover ? Brand.pool : .white)
+                .frame(width: 30, height: 30)
+                .background(hover ? Color.white.opacity(0.08) : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .onHover { hover = $0 }
+    }
+}
+
+/// Dashed red line just outside the recorded area.
 private final class FrameView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let path = NSBezierPath(rect: bounds.insetBy(dx: 1.5, dy: 1.5))
