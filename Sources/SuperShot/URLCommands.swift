@@ -15,8 +15,11 @@ enum URLCommands {
     /// Parses a link without running it, so it can be tested.
     static func parse(_ url: URL) -> Command? {
         guard url.scheme?.lowercased() == scheme else { return nil }
-        // supershot://capture-area puts the command in the host; supershot:capture-area in the path.
-        let name = (url.host ?? url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))).lowercased()
+        // Read the command from the text after "supershot:", so "supershot://x" and "supershot:x" both work
+        // the same on every macOS version (Foundation parses links without "//" differently across releases).
+        var rest = url.absoluteString.dropFirst(scheme.count + 1)
+        while rest.hasPrefix("/") { rest = rest.dropFirst() }
+        let name = String(rest.prefix { $0 != "?" && $0 != "/" && $0 != "#" }).lowercased()
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         switch name {
         case "capture-area", "area": return .action(.area)
