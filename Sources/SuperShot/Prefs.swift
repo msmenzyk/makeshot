@@ -112,7 +112,7 @@ final class Prefs: ObservableObject {
             "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
-            "recordCursor": true, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
+            "recordCursor": true, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
 
@@ -147,6 +147,8 @@ final class Prefs: ObservableObject {
     /// Seconds of 3, 2, 1 before a recording starts; 0 starts right away.
     var recordCountdown: Int { get { d.integer(forKey: "recordCountdown") } set { set(newValue, "recordCountdown") } }
     var recordHighlightClicks: Bool { get { d.bool(forKey: "recordHighlightClicks") } set { set(newValue, "recordHighlightClicks") } }
+    /// Also show plain letters and digits, not only shortcuts. Off by default: typed text would end up in the video.
+    var recordShowAllKeys: Bool { get { d.bool(forKey: "recordShowAllKeys") } set { set(newValue, "recordShowAllKeys") } }
     var recordShowKeystrokes: Bool { get { d.bool(forKey: "recordShowKeystrokes") } set { set(newValue, "recordShowKeystrokes") } }
     var recordSystemAudio: Bool { get { d.bool(forKey: "recordSystemAudio") } set { set(newValue, "recordSystemAudio") } }
     var recordMicrophone: Bool { get { d.bool(forKey: "recordMicrophone") } set { set(newValue, "recordMicrophone") } }
