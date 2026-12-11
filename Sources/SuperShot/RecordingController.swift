@@ -10,6 +10,7 @@ final class RecordingController: ObservableObject {
     private var frameWindow: NSWindow?
     private var barPanel: NSPanel?
     private var area: (screen: NSScreen, rect: CGRect)?
+    private var overlay: RecordingOverlay?
 
     /// Time recorded so far, without pauses.
     private var recordedBefore: TimeInterval = 0
@@ -59,9 +60,18 @@ final class RecordingController: ObservableObject {
         let options = Recorder.Options(cursor: prefs.recordCursor, fullResolution: prefs.recordFullResolution, fps: prefs.recordFPS)
         let displayID = Capture.displayID(of: screen)
         let scale = screen.backingScaleFactor
+        var include: [CGWindowID] = []
+        if prefs.recordHighlightClicks || prefs.recordShowKeystrokes {
+            let o = RecordingOverlay(screen: screen, clicks: prefs.recordHighlightClicks, keystrokes: prefs.recordShowKeystrokes)
+            o.start()
+            overlay = o
+            include = [o.windowID]
+        }
         Task { @MainActor in
+            // Give the overlay window a moment to show up in ScreenCaptureKit's window list.
+            if !include.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
             // try? keeps this free of a broad catch; ScreenCaptureKit logs the reason itself.
-            guard (try? await rec.start(screen: displayID, scale: scale, rect: rect, options: options)) != nil else {
+            guard (try? await rec.start(screen: displayID, scale: scale, rect: rect, options: options, include: include)) != nil else {
                 self.recorder = nil
                 self.hideChrome()
                 Toast.show("Recording failed. Check Screen Recording permission.")
@@ -202,6 +212,8 @@ final class RecordingController: ObservableObject {
     }
 
     private func hideChrome() {
+        overlay?.stop()
+        overlay = nil
         frameWindow?.orderOut(nil)
         frameWindow = nil
         barPanel?.orderOut(nil)

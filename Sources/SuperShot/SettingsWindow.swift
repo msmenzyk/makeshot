@@ -277,6 +277,12 @@ private struct RecordingTab: View {
         Form {
             Section {
                 Toggle("Show the cursor", isOn: Binding(get: { p.recordCursor }, set: { p.recordCursor = $0 }))
+                Toggle("Highlight the cursor and clicks", isOn: Binding(get: { p.recordHighlightClicks }, set: { p.recordHighlightClicks = $0 }))
+                Toggle("Show pressed keys", isOn: Binding(get: { p.recordShowKeystrokes }, set: {
+                    p.recordShowKeystrokes = $0
+                    // macOS asks for Accessibility the first time, so the prompt comes now and not mid-recording.
+                    if $0 { _ = RecordingOverlay.keystrokePermission(prompt: true) }
+                }))
                 Toggle("Record at Retina resolution", isOn: Binding(get: { p.recordFullResolution }, set: { p.recordFullResolution = $0 }))
                 Picker("Countdown", selection: Binding(get: { p.recordCountdown }, set: { p.recordCountdown = $0 })) {
                     Text("Off").tag(0)
