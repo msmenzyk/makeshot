@@ -272,3 +272,27 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     // Password fields turn on secure input: nothing is shown, not even shortcuts.
     #expect(!RecordingOverlay.shouldShow(e(21, "4", [.command]), all: true, secureInput: true))
 }
+
+@MainActor @Test func historyKeepsTheNewestAndSkipsMissingFiles() throws {
+    let h = History.shared
+    let saved = h.items
+    defer { h.clear(); saved.reversed().forEach { h.add($0.url, video: $0.video, date: $0.date) } }
+    h.clear()
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("history-test-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    var urls: [URL] = []
+    for i in 0..<(History.limit + 3) {
+        let u = dir.appendingPathComponent("shot\(i).png")
+        try Data([1]).write(to: u)
+        urls.append(u)
+        h.add(u, video: false)
+    }
+    #expect(h.items.count == History.limit)
+    #expect(h.items.first?.url == urls.last)
+    try FileManager.default.removeItem(at: urls.last!)
+    #expect(h.recent.first?.url == urls[urls.count - 2])
+    // Adding the same file again moves it to the top instead of duplicating it.
+    h.add(urls[urls.count - 3], video: false)
+    #expect(h.items.filter { $0.url == urls[urls.count - 3] }.count == 1)
+    #expect(h.items.first?.url == urls[urls.count - 3])
+}

@@ -1,0 +1,83 @@
+import AppKit
+
+/// The last captures and recordings, so they can be reopened after their card is gone.
+@MainActor
+final class History {
+    static let shared = History()
+    static let limit = 15
+
+    struct Item: Codable, Equatable {
+        let path: String
+        let date: Date
+        let video: Bool
+        var url: URL { URL(fileURLWithPath: path) }
+    }
+
+    private let key = "history"
+    private(set) var items: [Item] = []
+
+    /// Where captures go when "Save to folder" is off, so history still has a file to reopen.
+    static var privateFolder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("SuperShot/History", isDirectory: true)
+    }
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: key),
+           let list = try? JSONDecoder().decode([Item].self, from: data) { items = list }
+    }
+
+    /// Items whose files still exist, newest first.
+    var recent: [Item] { items.filter { FileManager.default.fileExists(atPath: $0.path) } }
+
+    func add(_ url: URL, video: Bool, date: Date = Date()) {
+        items.removeAll { $0.path == url.path }
+        items.insert(Item(path: url.path, date: date, video: video), at: 0)
+        // Files in the private folder belong to history; drop the ones that fall off the list.
+        for old in items.dropFirst(History.limit) where old.path.hasPrefix(History.privateFolder.path) {
+            try? FileManager.default.removeItem(at: old.url)
+        }
+        items = Array(items.prefix(History.limit))
+        persist()
+    }
+
+    func clear() {
+        for item in items where item.path.hasPrefix(History.privateFolder.path) {
+            try? FileManager.default.removeItem(at: item.url)
+        }
+        items = []
+        persist()
+    }
+
+    private func persist() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(items), forKey: key)
+    }
+
+    /// Opens an item again in a Quick Access card.
+    static func reopen(_ item: Item) {
+        if item.video {
+            Task { @MainActor in
+                guard let poster = await VideoTools.thumbnail(item.url) else { NSWorkspace.shared.open(item.url); return }
+                QuickAccess.shared.showVideo(item.url, poster: Shot(image: poster, scale: 2))
+            }
+            return
+        }
+        guard let src = CGImageSourceCreateWithURL(item.url as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let dpi = props?[kCGImagePropertyDPIWidth] as? CGFloat ?? 144
+        QuickAccess.shared.show(Shot(image: img, scale: max(1, (dpi / 72).rounded())), file: item.url)
+    }
+
+    /// Small square thumbnail for the menu.
+    static func thumbnail(_ item: Item, size: CGFloat = 36) -> NSImage? {
+        if item.video { return NSImage(systemSymbolName: "film", accessibilityDescription: nil) }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: size * 2,
+                                     kCGImageSourceCreateThumbnailWithTransform: true]
+        guard let src = CGImageSourceCreateWithURL(item.url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height), k = size / max(w, h)
+        return NSImage(cgImage: cg, size: NSSize(width: w * k * 1, height: h * k * 1))
+    }
+}

@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 import ServiceManagement
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, RecordingMenuTarget {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, RecordingMenuTarget {
     private var statusItem: NSStatusItem!
     private var lastShot: Shot?
     private let prefs = Prefs.shared
@@ -179,6 +179,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RecordingMenuTarget {
             menu.addItem(item)
         }
         menu.addItem(.separator())
+        let recent = item("Recent Captures", #selector(noop), symbol: "clock.arrow.circlepath")
+        let sub = NSMenu(title: "Recent Captures")
+        sub.delegate = self
+        recent.submenu = sub
+        menu.addItem(recent)
         menu.addItem(item("Pin Last Capture", #selector(pinLast), symbol: "pin"))
         menu.addItem(item("Annotate Last Capture", #selector(annotateLast), symbol: "pencil.tip.crop.circle"))
         menu.addItem(item("Annotate Image…", #selector(annotateFile), symbol: "photo.badge.plus"))
@@ -335,6 +340,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RecordingMenuTarget {
         guard let shot else { return }
         lastShot = shot
         let file = prefs.afterSave ? Output.save(shot) : nil
+        // History needs a file even when saving to the folder is off.
+        let historyFile = file ?? Output.save(shot, to: History.privateFolder.appendingPathComponent(Output.fileName(for: shot)))
+        if let historyFile { History.shared.add(historyFile, video: false) }
         if prefs.afterCopy { Output.copy(shot) }
         if prefs.playSounds { NSSound(named: "Grab")?.play() }
         if prefs.afterQuickAccess {
@@ -352,6 +360,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RecordingMenuTarget {
         guard let file = Output.save(s, to: url) else { return }
         SlackSendWindow.show(file: file)
     }
+
+    @objc private func noop() {}
+
+    /// Fills the Recent Captures submenu each time it opens.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard menu.title == "Recent Captures" else { return }
+        menu.removeAllItems()
+        let items = History.shared.recent
+        if items.isEmpty {
+            menu.addItem(NSMenuItem(title: "No captures yet", action: nil, keyEquivalent: ""))
+            return
+        }
+        let f = DateFormatter()
+        f.dateStyle = .short
+        f.timeStyle = .short
+        f.doesRelativeDateFormatting = true
+        for (i, h) in items.enumerated() {
+            let mi = NSMenuItem(title: "\(h.video ? "Recording" : "Screenshot") · \(f.string(from: h.date))",
+                                action: #selector(reopenHistory(_:)), keyEquivalent: "")
+            mi.image = History.thumbnail(h)
+            mi.toolTip = h.url.lastPathComponent
+            mi.tag = i
+            mi.target = self
+            menu.addItem(mi)
+        }
+        menu.addItem(.separator())
+        let clear = NSMenuItem(title: "Clear History", action: #selector(clearHistory), keyEquivalent: "")
+        clear.target = self
+        menu.addItem(clear)
+    }
+
+    @objc private func reopenHistory(_ sender: NSMenuItem) {
+        let items = History.shared.recent
+        guard items.indices.contains(sender.tag) else { return }
+        History.reopen(items[sender.tag])
+    }
+
+    @objc private func clearHistory() { History.shared.clear() }
 
     @objc private func pinLast() { if let s = lastShot { PinWindow.pin(s) } }
 
