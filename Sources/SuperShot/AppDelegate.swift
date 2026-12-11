@@ -356,9 +356,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         guard let shot else { return }
         lastShot = shot
         let file = prefs.afterSave ? Output.save(shot) : nil
-        // History needs a file even when saving to the folder is off.
-        let historyFile = file ?? Output.save(shot, to: History.privateFolder.appendingPathComponent(Output.fileName(for: shot)))
-        if let historyFile { History.shared.add(historyFile, video: false) }
+        // With saving off, a file is written only when the user keeps history (Settings → General).
+        if let file {
+            History.shared.add(file, video: false)
+        } else if prefs.keepHistory, let url = History.privateFileURL(for: Output.fileName(for: shot)),
+                  let kept = Output.save(shot, to: url) {
+            History.shared.add(kept, video: false)
+        }
         if prefs.afterCopy { Output.copy(shot) }
         if prefs.playSounds { NSSound(named: "Grab")?.play() }
         if prefs.afterQuickAccess {

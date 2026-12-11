@@ -308,3 +308,11 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(URLCommands.parse(URL(string: "supershot://rm-rf")!) == nil)
     #expect(URLCommands.parse(URL(string: "https://capture-area")!) == nil)
 }
+
+@MainActor @Test func privateHistoryFolderIsOwnerOnlyAndNotBackedUp() throws {
+    let url = try #require(History.privateFileURL(for: "probe.png"))
+    let dir = url.deletingLastPathComponent()
+    let perms = try FileManager.default.attributesOfItem(atPath: dir.path)[.posixPermissions] as? Int
+    #expect(perms == 0o700)
+    #expect(try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+}

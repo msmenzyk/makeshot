@@ -97,7 +97,7 @@ final class RecordingController: ObservableObject {
                 Toast.show("Mixing audio…")
                 if !(await VideoTools.mixAudioTracks(url)) { Toast.show("Audio mixing failed, the file keeps two audio tracks") }
             }
-            History.shared.add(url, video: true)
+            if Prefs.shared.keepHistory { History.shared.add(url, video: true) }
             if let poster = await VideoTools.thumbnail(url) {
                 QuickAccess.shared.showVideo(url, poster: Shot(image: poster, scale: 2))
             } else {
