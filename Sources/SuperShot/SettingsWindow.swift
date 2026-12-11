@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
@@ -277,6 +278,12 @@ private struct RecordingTab: View {
         Form {
             Section {
                 Toggle("Show the cursor", isOn: Binding(get: { p.recordCursor }, set: { p.recordCursor = $0 }))
+                Toggle("Record the Mac's sound", isOn: Binding(get: { p.recordSystemAudio }, set: { p.recordSystemAudio = $0 }))
+                Toggle("Record the microphone", isOn: Binding(get: { p.recordMicrophone }, set: {
+                    p.recordMicrophone = $0
+                    // Ask now, so the permission prompt does not appear in the middle of a recording.
+                    if $0 { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
+                }))
                 Toggle("Highlight the cursor and clicks", isOn: Binding(get: { p.recordHighlightClicks }, set: { p.recordHighlightClicks = $0 }))
                 Toggle("Show pressed keys", isOn: Binding(get: { p.recordShowKeystrokes }, set: {
                     p.recordShowKeystrokes = $0

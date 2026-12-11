@@ -112,7 +112,7 @@ final class Prefs: ObservableObject {
             "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
-            "recordCursor": true, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
+            "recordCursor": true, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordCountdown": 3, "captureCursor": false, "showMagnifier": true, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
 
@@ -148,6 +148,8 @@ final class Prefs: ObservableObject {
     var recordCountdown: Int { get { d.integer(forKey: "recordCountdown") } set { set(newValue, "recordCountdown") } }
     var recordHighlightClicks: Bool { get { d.bool(forKey: "recordHighlightClicks") } set { set(newValue, "recordHighlightClicks") } }
     var recordShowKeystrokes: Bool { get { d.bool(forKey: "recordShowKeystrokes") } set { set(newValue, "recordShowKeystrokes") } }
+    var recordSystemAudio: Bool { get { d.bool(forKey: "recordSystemAudio") } set { set(newValue, "recordSystemAudio") } }
+    var recordMicrophone: Bool { get { d.bool(forKey: "recordMicrophone") } set { set(newValue, "recordMicrophone") } }
     var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
     /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
@@ -198,6 +200,7 @@ final class Prefs: ObservableObject {
         if cs.object(forKey: "playSounds") != nil { playSounds = cs.bool(forKey: "playSounds"); done.append("sounds") }
         if cs.object(forKey: "popupOnLeftEdge") != nil { qaLeft = cs.bool(forKey: "popupOnLeftEdge") }
         if cs.object(forKey: "deletePopupAfterDragging") != nil { qaCloseAfterDrag = cs.bool(forKey: "deletePopupAfterDragging") }
+        if cs.object(forKey: "recordComputerAudio") != nil { recordSystemAudio = cs.bool(forKey: "recordComputerAudio") }
         if cs.object(forKey: "showCursorOnRecordings") != nil { recordCursor = cs.bool(forKey: "showCursorOnRecordings") }
         if cs.object(forKey: "downscaleRetinaVideos") != nil { recordFullResolution = !cs.bool(forKey: "downscaleRetinaVideos") }
         // CleanShot after-capture actions: 0 show Quick Access, 1 copy, 2 save.
