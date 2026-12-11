@@ -258,3 +258,17 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(key(36, "\r", []) == "↩")
     #expect(key(0, "a", []) == "A")
 }
+
+@MainActor @Test func keystrokeDisplayKeepsTypingPrivate() {
+    func e(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags) -> NSEvent {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                         characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
+    }
+    #expect(RecordingOverlay.shouldShow(e(21, "4", [.command, .shift]), all: false, secureInput: false))
+    #expect(RecordingOverlay.shouldShow(e(123, "", []), all: false, secureInput: false))
+    #expect(!RecordingOverlay.shouldShow(e(0, "a", []), all: false, secureInput: false))
+    #expect(!RecordingOverlay.shouldShow(e(0, "A", [.shift]), all: false, secureInput: false))
+    #expect(RecordingOverlay.shouldShow(e(0, "a", []), all: true, secureInput: false))
+    // Password fields turn on secure input: nothing is shown, not even shortcuts.
+    #expect(!RecordingOverlay.shouldShow(e(21, "4", [.command]), all: true, secureInput: true))
+}

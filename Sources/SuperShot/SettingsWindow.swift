@@ -290,6 +290,11 @@ private struct RecordingTab: View {
                     // macOS asks for Accessibility the first time, so the prompt comes now and not mid-recording.
                     if $0 { _ = RecordingOverlay.keystrokePermission(prompt: true) }
                 }))
+                if p.recordShowKeystrokes {
+                    Toggle("Also show plain typing (not only shortcuts)", isOn: Binding(get: { p.recordShowAllKeys }, set: { p.recordShowAllKeys = $0 }))
+                    Text("Password fields are never shown. With plain typing on, everything else you type ends up in the video.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Record at Retina resolution", isOn: Binding(get: { p.recordFullResolution }, set: { p.recordFullResolution = $0 }))
                 Picker("Countdown", selection: Binding(get: { p.recordCountdown }, set: { p.recordCountdown = $0 })) {
                     Text("Off").tag(0)

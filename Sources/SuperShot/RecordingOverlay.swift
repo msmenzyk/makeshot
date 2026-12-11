@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import QuartzCore
 
 /// Transparent window over the recorded display that draws click ripples, a cursor halo and pressed keys.
@@ -16,11 +17,13 @@ final class RecordingOverlay {
     private let screenFrame: NSRect
     private let showClicks: Bool
     private let showKeys: Bool
+    private let showAllKeys: Bool
 
     var windowID: CGWindowID { CGWindowID(window.windowNumber) }
 
-    init(screen: NSScreen, clicks: Bool, keystrokes: Bool) {
+    init(screen: NSScreen, clicks: Bool, keystrokes: Bool, allKeys: Bool = false) {
         screenFrame = screen.frame
+        showAllKeys = allKeys
         showClicks = clicks
         showKeys = keystrokes
         window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -86,7 +89,10 @@ final class RecordingOverlay {
         }
         if showKeys, RecordingOverlay.keystrokePermission(prompt: true) {
             monitors.append(NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] e in
-                MainActor.assumeIsolated { self?.show(keys: RecordingOverlay.label(for: e)) }
+                MainActor.assumeIsolated {
+                    guard let self, RecordingOverlay.shouldShow(e, all: self.showAllKeys) else { return }
+                    self.show(keys: RecordingOverlay.label(for: e))
+                }
             } as Any)
         }
     }
@@ -145,6 +151,17 @@ final class RecordingOverlay {
         let hide = DispatchWorkItem { [weak self] in self?.keysBox.opacity = 0 }
         keysHide = hide
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4, execute: hide)
+    }
+
+    static let specialKeys: Set<UInt16> = [36, 48, 49, 51, 53, 117, 123, 124, 125, 126, 116, 121, 115, 119]
+
+    /// Keeps typed text out of recordings: nothing while macOS has secure input on (password fields),
+    /// and by default only shortcuts (⌘, ⌃ or ⌥ held) and special keys such as arrows, ↩ and ⎋.
+    static func shouldShow(_ e: NSEvent, all: Bool, secureInput: Bool = IsSecureEventInputEnabled()) -> Bool {
+        if secureInput { return false }
+        if all { return true }
+        let f = e.modifierFlags
+        return f.contains(.command) || f.contains(.control) || f.contains(.option) || specialKeys.contains(e.keyCode)
     }
 
     /// "⌘⇧4", "⌥←", "A", "↩" and so on.

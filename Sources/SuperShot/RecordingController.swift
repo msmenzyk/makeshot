@@ -63,7 +63,8 @@ final class RecordingController: ObservableObject {
         let scale = screen.backingScaleFactor
         var include: [CGWindowID] = []
         if prefs.recordHighlightClicks || prefs.recordShowKeystrokes {
-            let o = RecordingOverlay(screen: screen, clicks: prefs.recordHighlightClicks, keystrokes: prefs.recordShowKeystrokes)
+            let o = RecordingOverlay(screen: screen, clicks: prefs.recordHighlightClicks, keystrokes: prefs.recordShowKeystrokes,
+                                     allKeys: prefs.recordShowAllKeys)
             o.start()
             overlay = o
             include = [o.windowID]
