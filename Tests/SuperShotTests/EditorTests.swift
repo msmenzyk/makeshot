@@ -316,3 +316,29 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(perms == 0o700)
     #expect(try dir.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
 }
+
+@Test func ocrJoinsLinesAndRepairsLinks() {
+    let lines = ["Read the docs at https: //example. com/start", "for the setup, then con-", "tinue with step two."]
+    #expect(OCR.join(lines, keepLineBreaks: true) == lines.joined(separator: "\n"))
+    let flat = OCR.join(lines, keepLineBreaks: false)
+    #expect(flat == "Read the docs at https: //example. com/start for the setup, then continue with step two.")
+    let fixed = OCR.fixLinks(flat)
+    #expect(fixed.contains("https://example.com/start"))
+    #expect(OCR.links(in: fixed).map(\.absoluteString) == ["https://example.com/start"])
+    // A hyphen before a capital letter is a real dash, not a split word.
+    #expect(OCR.join(["Kraków -", "Warszawa"], keepLineBreaks: false) == "Kraków - Warszawa")
+}
+
+@Test func ocrRecognisesRenderedText() async throws {
+    let ctx = CGContext(data: nil, width: 600, height: 120, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 120))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSAttributedString(string: "Hello SuperShot 2026", attributes: [.font: NSFont.systemFont(ofSize: 44, weight: .medium)])
+        .draw(at: CGPoint(x: 20, y: 35))
+    NSGraphicsContext.restoreGraphicsState()
+    let lines = try #require(await OCR.recognizeLines(ctx.makeImage()!))
+    #expect(lines.joined().contains("SuperShot"))
+}

@@ -336,18 +336,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         SelectionController.start(mode: .area, allowWindowMode: false) { shot in
             guard let shot else { return }
             Task { @MainActor in
-                do {
-                    let text = try await OCR.recognize(shot.image)
-                    if text.isEmpty {
-                        Toast.show("No text found")
+                guard let lines = await OCR.recognizeLines(shot.image) else {
+                    Toast.show("Text recognition failed")
+                    return
+                }
+                let prefs = Prefs.shared
+                var text = OCR.join(lines, keepLineBreaks: prefs.ocrKeepLineBreaks)
+                guard !text.isEmpty else { Toast.show("No text found"); return }
+                var note = ""
+                if prefs.ocrDetectLinks {
+                    text = OCR.fixLinks(text)
+                    let links = OCR.links(in: text)
+                    if links.count == 1, let link = links.first {
+                        // One clipboard item with both the URL and the text, so a browser or Slack gets a real link.
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.writeObjects([link as NSURL])
+                        pb.setString(text, forType: .string)
+                        note = " · 1 link"
                     } else {
                         Output.copy(text: text)
-                        Toast.show("Copied \(text.count) characters")
+                        if links.count > 1 { note = " · \(links.count) links" }
                     }
-                } catch {
-                    NSLog("SuperShot: OCR failed: \(error)")
-                    Toast.show("Text recognition failed")
+                } else {
+                    Output.copy(text: text)
                 }
+                Toast.show("Copied \(text.count) characters\(note)")
             }
         }
     }
