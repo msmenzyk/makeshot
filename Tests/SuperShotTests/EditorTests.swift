@@ -174,8 +174,8 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     let k = CGFloat(img.width) / v.bounds.width
     func at(_ x: CGFloat, _ y: CGFloat) -> Int { pixel(img, Int(x * k), Int((v.bounds.height - y) * k)).r }
     #expect(at(200, 280) > 245)      // inside the selection: the real screen, not dimmed
-    #expect(at(500, 100) < 200)      // outside: dimmed
-    #expect(at(500, 100) > 120)      // but still readable
+    #expect(at(500, 100) < 140)      // outside: clearly dimmed
+    #expect(at(500, 100) > 90)       // but still readable
 }
 
 // MARK: File names
