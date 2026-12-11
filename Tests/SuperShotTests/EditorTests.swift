@@ -358,3 +358,9 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
         #expect(titles.contains(t), "missing \(t)")
     }
 }
+
+@MainActor @Test func agentPathIsQuotedOnlyWhenNeeded() {
+    #expect(AppDelegate.agentPath(URL(fileURLWithPath: "/tmp/shot.png")) == "/tmp/shot.png")
+    #expect(AppDelegate.agentPath(URL(fileURLWithPath: "/tmp/Super Shot 1.png")) == "\"/tmp/Super Shot 1.png\"")
+    #expect(URLCommands.parse(URL(string: "supershot://capture-agent")!) == .action(.agent))
+}

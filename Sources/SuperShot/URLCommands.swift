@@ -30,6 +30,7 @@ enum URLCommands {
         case "timer", "self-timer": return .action(.timer)
         case "record", "record-screen": return .action(.record)
         case "all-in-one": return .action(.allInOne)
+        case "capture-agent", "agent": return .action(.agent)
         case "settings": return .settings
         case "annotate":
             guard let path = query.first(where: { $0.name == "path" })?.value, path.hasPrefix("/") else { return nil }

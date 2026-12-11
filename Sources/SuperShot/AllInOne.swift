@@ -78,6 +78,7 @@ struct AllInOneBar: View {
         case .timer: "Timer"
         case .record: "Record"
         case .allInOne: "All"
+        case .agent: "Agent"
         }
     }
 
