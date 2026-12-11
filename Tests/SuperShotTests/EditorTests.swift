@@ -342,3 +342,19 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     let lines = try #require(await OCR.recognizeLines(ctx.makeImage()!))
     #expect(lines.joined().contains("SuperShot"))
 }
+
+@MainActor @Test func pinStyleFollowsSettingsAndMenuHasOptions() {
+    let p = Prefs.shared
+    let saved = (p.pinRounded, p.pinBorder, p.pinShadow, p.pinOpacity)
+    defer { (p.pinRounded, p.pinBorder, p.pinShadow, p.pinOpacity) = saved }
+    p.pinRounded = false; p.pinBorder = true; p.pinShadow = false; p.pinOpacity = 0.5
+    let pin = PinWindow(shot: Shot(image: makeImage(200, 100, .red), scale: 1))
+    #expect(pin.alphaValue == 0.5)
+    #expect(!pin.hasShadow)
+    #expect(pin.contentView?.layer?.cornerRadius == 0)
+    #expect(pin.contentView?.layer?.borderWidth == 1)
+    let titles = pin.optionsMenu().items.map(\.title)
+    for t in ["Copy", "Save as…", "Annotate", "Rounded corners", "Border", "Shadow", "Opacity", "Lock position", "Close"] {
+        #expect(titles.contains(t), "missing \(t)")
+    }
+}
