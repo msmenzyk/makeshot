@@ -163,7 +163,7 @@ final class OverlayView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.draw(frozen, in: bounds)
-        ctx.setFillColor(NSColor.black.withAlphaComponent(0.35).cgColor)
+        ctx.setFillColor(NSColor.black.withAlphaComponent(0.55).cgColor)
 
         let highlight: NSRect?
         switch mode {
