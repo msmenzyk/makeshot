@@ -375,3 +375,29 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(err["isError"] as? Bool == true)
     #expect(MCPServer.tools.map { $0["name"] as? String } == ["capture_screen", "capture_window", "select_area", "latest_capture", "list_windows"])
 }
+
+@Test func redactorFindsSensitiveText() {
+    let text = "Mail jane@example.com, key sk-ant-api03-AbCdEf123456GhIjKl, slack xoxb-1234-5678-abcdefghij, IBAN PL61 1090 1014 0000 0712 1981 2874, tel +48 600 700 800, server 10.0.0.12, total 1 299,00 zł on 12.03.2026"
+    let kinds = Redactor.find(in: text).map(\.kind)
+    for k in ["email", "key", "iban", "phone", "ip"] { #expect(kinds.contains(k), "missing \(k) in \(kinds)") }
+    #expect(kinds.filter { $0 == "key" }.count == 2)
+    // Prices and dates stay readable.
+    let snippets = Redactor.find(in: text).map { String(text[$0.range]) }
+    #expect(!snippets.contains { $0.contains("299") || $0.contains("2026") }, "\(snippets)")
+}
+
+@Test func redactorLocatesTextInAnImage() async {
+    let ctx = CGContext(data: nil, width: 900, height: 160, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+    ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 160))
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    NSAttributedString(string: "Contact: jane@example.com", attributes: [.font: NSFont.systemFont(ofSize: 40)])
+        .draw(at: CGPoint(x: 20, y: 60))
+    NSGraphicsContext.restoreGraphicsState()
+    let rects = await Redactor.rects(in: ctx.makeImage()!)
+    #expect(rects.count == 1)
+    // The box covers the email on the right, not "Contact:" on the left, and sits on the text line.
+    if let r = rects.first { #expect(r.minX > 150 && r.maxX < 700 && r.minY > 20 && r.maxY < 120, "\(r)") }
+}

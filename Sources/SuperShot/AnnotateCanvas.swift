@@ -162,6 +162,16 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
         selectedID = copy.id
     }
 
+    /// Covers the given image rectangles with blur shapes, as one undo step.
+    func addRedactions(_ rects: [CGRect]) {
+        guard !rects.isEmpty else { return }
+        checkpoint()
+        var style = MarkStyle()
+        style.blur = true
+        for r in rects { state.marks.append(Mark(kind: .pixelate(r), style: style)) }
+        selectedID = nil
+    }
+
     func resetCrop() {
         guard state.crop != nil else { return }
         checkpoint()
