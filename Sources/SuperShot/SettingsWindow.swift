@@ -278,6 +278,11 @@ private struct RecordingTab: View {
             Section {
                 Toggle("Show the cursor", isOn: Binding(get: { p.recordCursor }, set: { p.recordCursor = $0 }))
                 Toggle("Record at Retina resolution", isOn: Binding(get: { p.recordFullResolution }, set: { p.recordFullResolution = $0 }))
+                Picker("Countdown", selection: Binding(get: { p.recordCountdown }, set: { p.recordCountdown = $0 })) {
+                    Text("Off").tag(0)
+                    Text("3 seconds").tag(3)
+                    Text("5 seconds").tag(5)
+                }
                 Picker("Frame rate", selection: Binding(get: { p.recordFPS }, set: { p.recordFPS = $0 })) {
                     Text("30 fps").tag(30)
                     Text("60 fps").tag(60)
