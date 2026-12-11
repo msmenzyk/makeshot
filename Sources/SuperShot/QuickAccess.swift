@@ -70,10 +70,10 @@ final class QuickCard: NSPanel {
     }
 
     private static func size(for shot: Shot) -> NSSize {
-        let w: CGFloat = 240
+        let w: CGFloat = 288 // 20% bigger than the first version
         let aspect = shot.pointSize.height / max(shot.pointSize.width, 1)
         // Tall enough for the four action buttons in the middle.
-        return NSSize(width: w, height: max(140, min(200, w * aspect)))
+        return NSSize(width: w, height: max(132, min(240, w * aspect)))
     }
 
     override var canBecomeKey: Bool { true }
@@ -174,7 +174,8 @@ final class QuickCard: NSPanel {
 final class CardView: NSView, NSDraggingSource {
     weak var card: QuickCard?
     var image: NSImage?
-    private var hovering = false { didSet { buttons.forEach { $0.isHidden = !hovering }; needsDisplay = true } }
+    // Internal so previews and tests can show the buttons.
+    var hovering = false { didSet { buttons.forEach { $0.isHidden = !hovering }; needsDisplay = true } }
     private var buttons: [NSButton] = []
     private var downEvent: NSEvent?
 
@@ -201,15 +202,19 @@ final class CardView: NSView, NSDraggingSource {
         edit.frame = NSRect(x: frame.width - d - m, y: m, width: d, height: d)
         let finder = makeButton("folder.fill", tip: "Show in Finder") { [weak self] in self?.card?.showInFinder() }
         finder.frame = NSRect(x: m, y: m, width: d, height: d)
-        let copy = makeTextButton("Copy", symbol: "doc.on.doc") { [weak self] in self?.card?.copy() }
-        let save = makeTextButton("Save as…", symbol: "square.and.arrow.down") { [weak self] in self?.card?.saveAs() }
-        let share = makeTextButton("Share…", symbol: "square.and.arrow.up") {}
+        // Middle row: round icon buttons with tooltips, so the screenshot stays visible.
+        let copy = makeButton("doc.on.doc", tip: "Copy", size: 15) { [weak self] in self?.card?.copy() }
+        let save = makeButton("square.and.arrow.down", tip: "Save as…", size: 15) { [weak self] in self?.card?.saveAs() }
+        let share = makeButton("square.and.arrow.up", tip: "Share…", size: 15) {}
         (share as? ActionButton)?.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
-        let slack = makeTextButton("Slack…", symbol: "paperplane") { [weak self] in self?.card?.sendToSlack() }
-        copy.frame = NSRect(x: frame.midX - 52, y: frame.midY + 31, width: 104, height: 26)
-        save.frame = NSRect(x: frame.midX - 52, y: frame.midY + 1, width: 104, height: 26)
-        share.frame = NSRect(x: frame.midX - 52, y: frame.midY - 29, width: 104, height: 26)
-        slack.frame = NSRect(x: frame.midX - 52, y: frame.midY - 59, width: 104, height: 26)
+        let slack = makeButton("paperplane", tip: "Send to Slack…", size: 15) { [weak self] in self?.card?.sendToSlack() }
+        let big: CGFloat = 38, gap: CGFloat = 10
+        let row = [copy, save, share, slack]
+        let rowWidth = CGFloat(row.count) * big + CGFloat(row.count - 1) * gap
+        for (i, b) in row.enumerated() {
+            b.frame = NSRect(x: frame.midX - rowWidth / 2 + CGFloat(i) * (big + gap), y: frame.midY - big / 2, width: big, height: big)
+            b.layer?.cornerRadius = big / 2
+        }
         buttons = [close, pin, edit, finder, copy, save, share, slack]
         buttons.forEach { $0.isHidden = true; addSubview($0) }
     }
@@ -229,26 +234,13 @@ final class CardView: NSView, NSDraggingSource {
         b.contentTintColor = NSColor(white: 0.1, alpha: 1)
     }
 
-    private func makeButton(_ symbol: String, tip: String, action: @escaping () -> Void) -> NSButton {
+    private func makeButton(_ symbol: String, tip: String, size: CGFloat = 12, action: @escaping () -> Void) -> NSButton {
         let b = ActionButton(action: action)
         b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold))
+            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
         b.imagePosition = .imageOnly
         b.toolTip = tip
-        chip(b, radius: 14)
-        return b
-    }
-
-    private func makeTextButton(_ title: String, symbol: String, action: @escaping () -> Void) -> NSButton {
-        let b = ActionButton(action: action)
-        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
-        b.imagePosition = .imageLeading
-        b.imageHugsTitle = true
-        b.attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
-            .foregroundColor: NSColor(white: 0.1, alpha: 1),
-        ])
+        b.showsHandCursor = true
         chip(b, radius: 14)
         return b
     }
@@ -318,6 +310,12 @@ final class CardView: NSView, NSDraggingSource {
 
 /// NSButton with a closure, so the cards need no target/selector plumbing.
 final class ActionButton: NSButton {
+    /// Hand cursor over the button, used on the Quick Access cards.
+    var showsHandCursor = false
+    override func resetCursorRects() {
+        if showsHandCursor { addCursorRect(bounds, cursor: .pointingHand) } else { super.resetCursorRects() }
+    }
+
     private let handler: () -> Void
     init(action: @escaping () -> Void) {
         handler = action
