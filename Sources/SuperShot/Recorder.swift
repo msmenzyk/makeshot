@@ -16,6 +16,10 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
     private var sessionStarted = false
+    // Pause support: frames are dropped while paused, and later frames are shifted back by the paused time.
+    private var paused = false
+    private var pausedAt: CMTime?
+    private var offset = CMTime.zero
     let url: URL
 
     init(url: URL) {
@@ -79,11 +83,55 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
               let raw = attachments.first?[.status] as? Int,
               SCFrameStatus(rawValue: raw) == .complete,
               let writer, let input else { return }
+        if paused { return }
         if !sessionStarted {
             writer.startSession(atSourceTime: sb.presentationTimeStamp)
             sessionStarted = true
         }
-        if input.isReadyForMoreMediaData { input.append(sb) }
+        guard input.isReadyForMoreMediaData else { return }
+        if offset == .zero {
+            input.append(sb)
+        } else if let shifted = Recorder.shift(sb, by: offset) {
+            input.append(shifted)
+        }
+    }
+
+    private static func now() -> CMTime { CMClockGetTime(CMClockGetHostTimeClock()) }
+
+    /// Copy of a sample buffer with its timing moved earlier by `offset`.
+    private static func shift(_ sb: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer? {
+        var timing = CMSampleTimingInfo(duration: sb.duration, presentationTimeStamp: sb.presentationTimeStamp - offset,
+                                        decodeTimeStamp: .invalid)
+        var out: CMSampleBuffer?
+        CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: sb, sampleTimingEntryCount: 1,
+                                              sampleTimingArray: &timing, sampleBufferOut: &out)
+        return out
+    }
+
+    func setPaused(_ on: Bool) {
+        queue.async { [self] in
+            guard on != paused else { return }
+            paused = on
+            if on {
+                pausedAt = Recorder.now()
+            } else if let at = pausedAt {
+                offset = offset + (Recorder.now() - at)
+                pausedAt = nil
+            }
+        }
+    }
+
+    /// Stops and throws the file away.
+    func cancel() async {
+        if let stream { try? await stream.stopCapture() }
+        stream = nil
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            queue.async { [self] in
+                writer?.cancelWriting()
+                try? FileManager.default.removeItem(at: url)
+                cont.resume()
+            }
+        }
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -104,7 +152,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
                 }
                 // ScreenCaptureKit only sends frames when the screen changes; end the video now,
                 // so a still screen at the end is not cut off.
-                writer.endSession(atSourceTime: CMClockGetTime(CMClockGetHostTimeClock()))
+                let end = (pausedAt ?? Recorder.now()) - offset
+                writer.endSession(atSourceTime: end)
                 input.markAsFinished()
                 writer.finishWriting { [url] in
                     cont.resume(returning: writer.status == .completed ? url : nil)
