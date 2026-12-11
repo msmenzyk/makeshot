@@ -209,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         menu.addItem(item("Annotate Last Capture", #selector(annotateLast), symbol: "pencil.tip.crop.circle"))
         menu.addItem(item("Annotate Image…", #selector(annotateFile), symbol: "photo.badge.plus"))
         menu.addItem(item("Send Last Capture to Slack…", #selector(slackLast), symbol: "paperplane"))
+        menu.addItem(item("Create GitHub Issue from Last Capture…", #selector(issueLast), symbol: "exclamationmark.bubble"))
         menu.addItem(.separator())
         menu.addItem(item("Open Screenshots Folder", #selector(openFolder), symbol: "folder"))
         let settings = item("Settings…", #selector(openSettings), symbol: "gearshape")
@@ -409,6 +410,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     }
 
     // MARK: Menu actions
+
+    @objc private func issueLast() {
+        guard let s = lastShot else { Toast.show("Nothing captured yet"); return }
+        IssueWindow.show(shot: s)
+    }
 
     @objc private func slackLast() {
         guard let s = lastShot else { Toast.show("Nothing captured yet"); return }

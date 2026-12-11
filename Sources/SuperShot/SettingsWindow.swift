@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-enum SettingsTab: Hashable { case general, shortcuts, quickAccess, screenshots, recording, slack }
+enum SettingsTab: Hashable { case general, shortcuts, quickAccess, screenshots, recording, slack, ai }
 
 /// Which tab is open, so other windows can open Settings on a given tab.
 @MainActor
@@ -47,9 +47,39 @@ struct SettingsView: View {
             ScreenshotsTab().tabItem { Label("Screenshots", systemImage: "camera") }.tag(SettingsTab.screenshots)
             RecordingTab().tabItem { Label("Recording", systemImage: "record.circle") }.tag(SettingsTab.recording)
             SlackTab().tabItem { Label("Slack", systemImage: "number") }.tag(SettingsTab.slack)
+            AITab().tabItem { Label("AI", systemImage: "sparkles") }.tag(SettingsTab.ai)
         }
         .padding(20)
         .frame(width: 600, height: 500)
+    }
+}
+
+private struct AITab: View {
+    @EnvironmentObject var p: Prefs
+    @State private var key = ""
+    @State private var saved = !AnthropicKey.load().isEmpty
+
+    var body: some View {
+        Form {
+            Section {
+                HStack {
+                    SecureField(saved ? "Key saved in the Keychain" : "Anthropic API key (sk-ant-…)", text: $key)
+                    Button("Save") { AnthropicKey.save(key); key = ""; saved = !AnthropicKey.load().isEmpty }
+                        .disabled(key.isEmpty)
+                    if saved { Button("Remove") { AnthropicKey.save(""); saved = false } }
+                }
+                Picker("Model", selection: Binding(get: { p.issueModel }, set: { p.issueModel = $0 })) {
+                    ForEach(IssueDrafter.models, id: \.id) { Text($0.name).tag($0.id) }
+                }
+                TextField("Your repositories (owner/repo, comma separated)", text: Binding(get: { p.issueRepos }, set: { p.issueRepos = $0 }))
+            } header: {
+                Text("Screenshot to GitHub issue")
+            } footer: {
+                Text("Right-click a capture card and choose Create GitHub Issue. Claude writes a short title and body from the screenshot; you edit it, and GitHub opens with the text filled in. The screenshot is sent to Anthropic only when you draft; the key stays in your Keychain. Get a key at console.anthropic.com.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
