@@ -77,7 +77,7 @@ final class AgentServer {
     }
 
     /// One JSON request line in, one JSON response line out, then the connection closes.
-    nonisolated private func serve(_ client: Int32, parent: (pid: pid_t, name: String)) {
+    nonisolated private func serve(_ client: Int32, parent: Client) {
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 4096)
         while !data.contains(0x0A) {
@@ -111,7 +111,14 @@ final class AgentServer {
 
     /// The connecting process must run as this user and carry SuperShot's own code signature.
     /// Returns the process that started it (the agent, such as Claude Code), for the consent prompt.
-    nonisolated static func authenticatedPeer(_ fd: Int32) -> (pid: pid_t, parent: (pid: pid_t, name: String))? {
+    /// The agent that started the MCP process: pid plus start time, so a reused pid is a different agent.
+    struct Client: Hashable, Sendable {
+        let pid: pid_t
+        let started: UInt64
+        let path: String
+    }
+
+    nonisolated static func authenticatedPeer(_ fd: Int32) -> (pid: pid_t, parent: Client)? {
         var uid: uid_t = 0, gid: gid_t = 0
         guard getpeereid(fd, &uid, &gid) == 0, uid == getuid() else { return nil }
         var pid: pid_t = 0
@@ -119,7 +126,15 @@ final class AgentServer {
         guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &len) == 0, pid > 0 else { return nil }
         guard signedLikeUs(pid) else { return nil }
         let ppid = processInfo(pid)?.ppid ?? 0
-        return (pid, (ppid, processInfo(ppid)?.name ?? "an unknown program"))
+        let started = processInfo(ppid)?.started ?? 0
+        return (pid, Client(pid: ppid, started: started, path: executablePath(ppid) ?? "an unknown program"))
+    }
+
+    nonisolated private static func executablePath(_ pid: pid_t) -> String? {
+        guard pid > 1 else { return nil }
+        var buf = [CChar](repeating: 0, count: Int(4 * MAXPATHLEN))
+        guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { return nil }
+        return String(cString: buf)
     }
 
     /// True when `pid` satisfies SuperShot's own designated requirement (same signer and identifier).
@@ -136,7 +151,7 @@ final class AgentServer {
         return SecCodeCheckValidity(peer, [], requirement) == errSecSuccess
     }
 
-    nonisolated private static func processInfo(_ pid: pid_t) -> (ppid: pid_t, name: String)? {
+    nonisolated private static func processInfo(_ pid: pid_t) -> (ppid: pid_t, name: String, started: UInt64)? {
         guard pid > 0 else { return nil }
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -144,27 +159,30 @@ final class AgentServer {
         let name = withUnsafeBytes(of: info.pbi_comm) { raw in
             String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
         }
-        return (pid_t(info.pbi_ppid), name)
+        return (pid_t(info.pbi_ppid), name, info.pbi_start_tvsec &* 1_000_000 &+ info.pbi_start_tvusec)
     }
 
     /// Agents allowed until SuperShot quits, by the pid of the program that started the MCP process.
-    private static var allowedClients: Set<pid_t> = []
-    private static var deniedClients: Set<pid_t> = []
+    private static var allowedClients: Set<Client> = []
+    private static var deniedClients: Set<Client> = []
 
     /// Asks once per agent. "Don't Allow" is the default and "Allow" has no key equivalent.
-    static func consent(for parent: (pid: pid_t, name: String)) -> Bool {
-        if allowedClients.contains(parent.pid) { return true }
-        if deniedClients.contains(parent.pid) { return false }
+    static func consent(for parent: Client) -> Bool {
+        // No parent we can name (launchd or an orphan): never remembered, always refused.
+        guard parent.pid > 1, parent.started > 0 else { return false }
+        if allowedClients.contains(parent) { return true }
+        if deniedClients.contains(parent) { return false }
+        let name = (parent.path as NSString).lastPathComponent
         NSApp.activate()
         let alert = NSAlert()
-        alert.messageText = "Let “\(parent.name)” take screenshots?"
-        alert.informativeText = "An AI agent started from “\(parent.name)” (process \(parent.pid)) wants to use SuperShot to see your screen. If you allow it, it can take screenshots and read your latest capture until SuperShot quits. Each use shows a message."
+        alert.messageText = "Let “\(name)” take screenshots?"
+        alert.informativeText = "An AI agent started by\n\(parent.path)\n(process \(parent.pid)) wants to use SuperShot to see your screen. If you allow it, this process can take screenshots and read your latest capture until it or SuperShot quits. Each use shows a message."
         let deny = alert.addButton(withTitle: "Don't Allow")
         deny.keyEquivalent = "\r"
         let allow = alert.addButton(withTitle: "Allow")
         allow.keyEquivalent = ""
         let ok = alert.runModal() == .alertSecondButtonReturn
-        if ok { allowedClients.insert(parent.pid) } else { deniedClients.insert(parent.pid) }
+        if ok { allowedClients.insert(parent) } else { deniedClients.insert(parent) }
         return ok
     }
 
