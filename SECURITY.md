@@ -19,7 +19,7 @@ Email **mariusz@mtl.dev** with:
 
 You will get a reply within **48 hours**. Critical issues get a fix or a workaround within **7 days**.
 
-SuperShot has Screen Recording permission, so issues that could leak screen content to other apps or to the network are treated as critical.
+MakeShot has Screen Recording permission, so issues that could leak screen content to other apps or to the network are treated as critical.
 
 ## Disclosure Policy
 

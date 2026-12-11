@@ -29,7 +29,7 @@ enum Output {
         // createFile reports failure as a Bool, so no catch is needed here.
         try? fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = encode(shot.image, scale: shot.scale, type: type), fm.createFile(atPath: target.path, contents: data) else {
-            NSLog("SuperShot: save failed: \(target.path)")
+            NSLog("MakeShot: save failed: \(target.path)")
             Toast.show("Save failed: \(target.deletingLastPathComponent().path)")
             return nil
         }

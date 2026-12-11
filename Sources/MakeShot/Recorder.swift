@@ -11,7 +11,7 @@ enum RecorderError: Error {
 /// Records part of a display to an H.264 MP4 with ScreenCaptureKit and AVAssetWriter.
 /// Sample buffers arrive on `queue`; all writer state is touched only there.
 final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
-    private let queue = DispatchQueue(label: "dev.mtl.supershot.recorder")
+    private let queue = DispatchQueue(label: "dev.mtl.makeshot.recorder")
     private var stream: SCStream?
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
@@ -51,7 +51,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     }
 
     /// `rect` is in display points with a top-left origin.
-    /// `include` lists SuperShot windows that should appear in the video anyway (the click and keystroke overlay).
+    /// `include` lists MakeShot windows that should appear in the video anyway (the click and keystroke overlay).
     func start(screen displayID: CGDirectDisplayID, scale: CGFloat, rect: CGRect, options: Options,
                include: [CGWindowID] = []) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -199,7 +199,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        NSLog("SuperShot: recording stopped with error: \(error)")
+        NSLog("MakeShot: recording stopped with error: \(error)")
     }
 
     /// Stops and finishes the file. Returns nil when nothing was recorded.

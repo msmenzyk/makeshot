@@ -1,8 +1,8 @@
-# SuperShot
+# MakeShot
 
 A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. Native Swift, ScreenCaptureKit and Vision, no dependencies.
 
-[![CI](https://github.com/msmenzyk/supershot/actions/workflows/ci.yml/badge.svg)](https://github.com/msmenzyk/supershot/actions/workflows/ci.yml)
+[![CI](https://github.com/msmenzyk/makeshot/actions/workflows/ci.yml/badge.svg)](https://github.com/msmenzyk/makeshot/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-5BB7E2)](https://github.com/sponsors/msmenzyk)
 
@@ -38,17 +38,17 @@ Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screen
 
 ## Links for scripts and agents
 
-`supershot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings` and `annotate?path=/absolute/file.png`. Try `open supershot://capture-area` in Terminal. SuperShot asks once before it accepts links (Settings → General).
+`makeshot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings` and `annotate?path=/absolute/file.png`. Try `open makeshot://capture-area` in Terminal. MakeShot asks once before it accepts links (Settings → General).
 
 ## AI agents (MCP)
 
-SuperShot is also an MCP server, so Claude Code, Codex and other agents can take screenshots themselves: `capture_screen`, `capture_window` (by app name), `select_area` (you pick, the agent waits), `latest_capture` and `list_windows`. The running app does the capture, so the agent needs no Screen Recording permission.
+MakeShot is also an MCP server, so Claude Code, Codex and other agents can take screenshots themselves: `capture_screen`, `capture_window` (by app name), `select_area` (you pick, the agent waits), `latest_capture` and `list_windows`. The running app does the capture, so the agent needs no Screen Recording permission.
 
 1. Turn on Settings → General → **Allow AI agents to take screenshots**. Each agent capture shows a message.
 2. Add it to Claude Code:
 
 ```sh
-claude mcp add supershot -- ~/Applications/SuperShot.app/Contents/MacOS/SuperShot --mcp
+claude mcp add makeshot -- ~/Applications/MakeShot.app/Contents/MacOS/MakeShot --mcp
 ```
 
 ## Quick Start
@@ -63,12 +63,12 @@ There is no signed download yet, so build it from source.
 ### Build and run
 
 ```sh
-git clone https://github.com/msmenzyk/supershot.git
-cd supershot
+git clone https://github.com/msmenzyk/makeshot.git
+cd makeshot
 make run
 ```
 
-`make run` builds the app, signs it, installs it to `~/Applications` and starts it. On the first capture macOS asks for Screen Recording permission: allow **SuperShot** in System Settings → Privacy & Security → Screen & System Audio Recording, then open SuperShot again.
+`make run` builds the app, signs it, installs it to `~/Applications` and starts it. On the first capture macOS asks for Screen Recording permission: allow **MakeShot** in System Settings → Privacy & Security → Screen & System Audio Recording, then open MakeShot again.
 
 The Makefile signs with your "Apple Development" identity, so the permission survives rebuilds. Without one, sign ad hoc: `make run IDENTITY=-` (macOS will then ask for the permission again after each build).
 
@@ -77,7 +77,7 @@ The Makefile signs with your "Apple Development" identity, so the permission sur
 ```sh
 swift test    # editor, export and selection tests, no screen permission needed
 make icon     # re-render Resources/AppIcon.icns from scripts/make-icon.swift
-open ~/Applications/SuperShot.app --args --annotate path/to/image.png   # open an image in the editor
+open ~/Applications/MakeShot.app --args --annotate path/to/image.png   # open an image in the editor
 ```
 
 [CLAUDE.md](CLAUDE.md) describes the code layout and conventions.
@@ -92,11 +92,11 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Support the project
 
-If SuperShot saves you time, you can [sponsor it on GitHub](https://github.com/sponsors/msmenzyk).
+If MakeShot saves you time, you can [sponsor it on GitHub](https://github.com/sponsors/msmenzyk).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). SuperShot is not affiliated with CleanShot X or its makers.
+MIT, see [LICENSE](LICENSE). MakeShot is not affiliated with CleanShot X or its makers.
 
 ---
 

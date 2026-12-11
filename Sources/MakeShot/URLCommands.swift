@@ -1,10 +1,10 @@
 import AppKit
 
-/// supershot:// links for scripts, Raycast, Shortcuts and agents.
-/// Examples: supershot://capture-area, supershot://record, supershot://annotate?path=/tmp/a.png
+/// makeshot:// links for scripts, Raycast, Shortcuts and agents.
+/// Examples: makeshot://capture-area, makeshot://record, makeshot://annotate?path=/tmp/a.png
 @MainActor
 enum URLCommands {
-    static let scheme = "supershot"
+    static let scheme = "makeshot"
 
     enum Command: Equatable {
         case action(HotKeyAction)
@@ -15,7 +15,7 @@ enum URLCommands {
     /// Parses a link without running it, so it can be tested.
     static func parse(_ url: URL) -> Command? {
         guard url.scheme?.lowercased() == scheme else { return nil }
-        // Read the command from the text after "supershot:", so "supershot://x" and "supershot:x" both work
+        // Read the command from the text after "makeshot:", so "makeshot://x" and "makeshot:x" both work
         // the same on every macOS version (Foundation parses links without "//" differently across releases).
         var rest = url.absoluteString.dropFirst(scheme.count + 1)
         while rest.hasPrefix("/") { rest = rest.dropFirst() }
@@ -40,18 +40,18 @@ enum URLCommands {
         }
     }
 
-    /// Asks once whether links may control SuperShot; any web page can try to open a supershot:// link.
+    /// Asks once whether links may control MakeShot; any web page can try to open a makeshot:// link.
     /// "Don't Allow" is the default button and "Allow" has no key equivalent, so a stray Return can never grant it.
     static func allowed(for command: Command) -> Bool {
         let prefs = Prefs.shared
         if prefs.urlSchemeDecided { return prefs.urlSchemeAllowed }
         Focus.take()
         let alert = NSAlert()
-        alert.messageText = "Allow supershot:// links?"
+        alert.messageText = "Allow makeshot:// links?"
         alert.informativeText = """
-        A link asked SuperShot to \(describe(command)).
+        A link asked MakeShot to \(describe(command)).
 
-        If you allow it, every supershot:// link can start captures and recordings and open images \
+        If you allow it, every makeshot:// link can start captures and recordings and open images \
         in the editor from now on, not just this one. Allow it only if you set links up yourself \
         (a script, Raycast, Shortcuts or an AI agent). You can turn it off in Settings → General.
         """

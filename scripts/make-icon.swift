@@ -1,4 +1,4 @@
-// Draws the SuperShot app icon (variant B: tilted mtl.dev brackets) into an .iconset folder.
+// Draws the MakeShot app icon (variant B: tilted mtl.dev brackets) into an .iconset folder.
 // Usage: swift scripts/make-icon.swift <out.iconset>
 import AppKit
 

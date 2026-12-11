@@ -1,6 +1,6 @@
-# Contributing to SuperShot
+# Contributing to MakeShot
 
-Thanks for your interest in SuperShot. This page explains how to report bugs, suggest features and send changes.
+Thanks for your interest in MakeShot. This page explains how to report bugs, suggest features and send changes.
 
 ## Code of Conduct
 
@@ -8,8 +8,8 @@ By taking part in this project you agree to follow the [Code of Conduct](CODE_OF
 
 ## Reporting bugs
 
-1. Check the [open issues](https://github.com/msmenzyk/supershot/issues) first.
-2. Open a new issue with the **Bug Report** template, or use **Report a Problem…** in the SuperShot menu: it fills in your app and macOS versions.
+1. Check the [open issues](https://github.com/msmenzyk/makeshot/issues) first.
+2. Open a new issue with the **Bug Report** template, or use **Report a Problem…** in the MakeShot menu: it fills in your app and macOS versions.
 3. Add steps to reproduce, what you expected and what happened. A screenshot helps (you know where to get one).
 
 ## Suggesting features
@@ -31,9 +31,9 @@ Open an issue with the **Feature Request** template and describe the problem it 
 
 - Follow the existing patterns. [CLAUDE.md](CLAUDE.md) describes the layout and the conventions.
 - No broad `catch`. Catch specific errors, or use APIs that report failure as a value.
-- New editor shapes go into `Renderer` and `Mark`, with a test in `Tests/SuperShotTests`.
+- New editor shapes go into `Renderer` and `Mark`, with a test in `Tests/MakeShotTests`.
 - UI changes: add a screenshot or a short recording to the pull request.
 
 ## Questions
 
-Open a [discussion](https://github.com/msmenzyk/supershot/discussions) or write to [mariusz@mtl.dev](mailto:mariusz@mtl.dev).
+Open a [discussion](https://github.com/msmenzyk/makeshot/discussions) or write to [mariusz@mtl.dev](mailto:mariusz@mtl.dev).

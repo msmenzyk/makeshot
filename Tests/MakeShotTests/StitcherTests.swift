@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import SuperShot
+@testable import MakeShot
 
 /// A tall "page" with text-like stripes, then windows into it as if the user scrolled.
 private func page(width: Int = 200, height: Int = 1200) -> CGImage {

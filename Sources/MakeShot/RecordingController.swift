@@ -230,7 +230,7 @@ final class RecordingController: ObservableObject {
     }
 
     /// Dims everything outside the recorded area for the whole recording. Clicks pass through,
-    /// and SuperShot's own windows are left out of the video, so the mask is never recorded.
+    /// and MakeShot's own windows are left out of the video, so the mask is never recorded.
     private func showFrame(screen: NSScreen, rect: CGRect) {
         frameWindow?.orderOut(nil)
         let w = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -248,7 +248,7 @@ final class RecordingController: ObservableObject {
         frameWindow = w
     }
 
-    /// Control bar under the area, or above it when there is no room below. Not recorded: SuperShot's windows are excluded.
+    /// Control bar under the area, or above it when there is no room below. Not recorded: MakeShot's windows are excluded.
     /// Under the area, or above it when there is no room below, or inside at the bottom for a full-screen area.
     private func barOrigin(screen: NSScreen, rect: CGRect, size: NSSize) -> NSPoint {
         let area = globalRect(screen, rect)

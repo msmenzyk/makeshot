@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import SuperShot
+@testable import MakeShot
 
 /// Drives the real editor canvas with synthetic mouse and key events in an off-screen window.
 @MainActor

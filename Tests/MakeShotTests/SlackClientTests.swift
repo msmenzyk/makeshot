@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import SuperShot
+@testable import MakeShot
 
 /// Answers requests with canned JSON and records what was sent. One handler per test (tests are serialized).
 final class FakeSlack: URLProtocol {

@@ -103,7 +103,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
     }
 }
 
-/// All user settings, stored in UserDefaults (domain dev.mtl.supershot).
+/// All user settings, stored in UserDefaults (domain dev.mtl.makeshot).
 @MainActor
 final class Prefs: ObservableObject {
     static let shared = Prefs()
@@ -115,7 +115,7 @@ final class Prefs: ObservableObject {
     private init() {
         d.register(defaults: [
             "afterQuickAccess": true, "afterCopy": true, "afterSave": true,
-            "playSounds": true, "format": "png", "nameTemplate": "SuperShot %y-%m-%d at %H.%M.%S",
+            "playSounds": true, "format": "png", "nameTemplate": "MakeShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
             "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": false, "recordFullResolution": false, "recordFPS": 60,
@@ -131,7 +131,7 @@ final class Prefs: ObservableObject {
     var saveFolder: URL {
         get {
             d.string(forKey: "saveFolder").map { URL(fileURLWithPath: $0) }
-                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/SuperShot")
+                ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures/MakeShot")
         }
         set { set(newValue.path, "saveFolder") }
     }
@@ -160,7 +160,7 @@ final class Prefs: ObservableObject {
     var recordShowKeystrokes: Bool { get { d.bool(forKey: "recordShowKeystrokes") } set { set(newValue, "recordShowKeystrokes") } }
     var recordSystemAudio: Bool { get { d.bool(forKey: "recordSystemAudio") } set { set(newValue, "recordSystemAudio") } }
     var recordMicrophone: Bool { get { d.bool(forKey: "recordMicrophone") } set { set(newValue, "recordMicrophone") } }
-    /// supershot:// links: asked once, then remembered.
+    /// makeshot:// links: asked once, then remembered.
     var urlSchemeAllowed: Bool { get { d.bool(forKey: "urlSchemeAllowed") } set { set(newValue, "urlSchemeAllowed") } }
     var urlSchemeDecided: Bool { get { d.bool(forKey: "urlSchemeDecided") } set { set(newValue, "urlSchemeDecided") } }
     /// Keep recent captures for the Recent Captures menu. With "Save to folder" off this writes a private copy.
@@ -172,7 +172,7 @@ final class Prefs: ObservableObject {
     var pinBorder: Bool { get { d.bool(forKey: "pinBorder") } set { set(newValue, "pinBorder") } }
     var pinShadow: Bool { get { d.bool(forKey: "pinShadow") } set { set(newValue, "pinShadow") } }
     var pinOpacity: Double { get { d.double(forKey: "pinOpacity") } set { set(newValue, "pinOpacity") } }
-    /// Lets `SuperShot --mcp` (Claude Code, Codex) take screenshots through the app. Off by default.
+    /// Lets `MakeShot --mcp` (Claude Code, Codex) take screenshots through the app. Off by default.
     var agentAccess: Bool { get { d.bool(forKey: "agentAccess") } set { set(newValue, "agentAccess") } }
     /// Screenshot to GitHub issue: model, recent repos (owner/repo, newest first) and the last one used.
     var issueModel: String { get { d.string(forKey: "issueModel") ?? "claude-haiku-5-5" } set { set(newValue, "issueModel") } }
@@ -209,7 +209,7 @@ final class Prefs: ObservableObject {
         if utcTime { cal.timeZone = TimeZone(identifier: "UTC")! }
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
         func two(_ n: Int?) -> String { String(format: "%02d", n ?? 0) }
-        var name = nameTemplate.isEmpty ? "SuperShot %y%m%d%H%M%S" : nameTemplate
+        var name = nameTemplate.isEmpty ? "MakeShot %y%m%d%H%M%S" : nameTemplate
         let tokens = ["%y": String(c.year ?? 0), "%m": two(c.month), "%d": two(c.day),
                       "%H": two(c.hour), "%M": two(c.minute), "%S": two(c.second)]
         for (k, v) in tokens { name = name.replacingOccurrences(of: k, with: v) }

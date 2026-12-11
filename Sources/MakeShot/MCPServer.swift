@@ -1,6 +1,6 @@
 import Foundation
 
-/// `SuperShot --mcp`: a stdio MCP server for Claude Code, Codex and other agents.
+/// `MakeShot --mcp`: a stdio MCP server for Claude Code, Codex and other agents.
 /// It does not capture anything itself; it forwards each tool call to the running app over the agent socket.
 enum MCPServer {
     static let tools: [[String: Any]] = [
@@ -9,7 +9,7 @@ enum MCPServer {
         tool("capture_window", "Take a screenshot of the largest visible window of an app, such as Chrome, Safari or Simulator.",
              ["app": ["type": "string", "description": "App name or bundle ID, or part of it."]], required: ["app"]),
         tool("select_area", "Ask the user to select an area of the screen and return that screenshot. Waits for the user.", [:]),
-        tool("latest_capture", "Return the user's most recent SuperShot screenshot.", [:]),
+        tool("latest_capture", "Return the user's most recent MakeShot screenshot.", [:]),
         tool("list_windows", "List visible windows as 'App — Title', to find a name for capture_window.", [:]),
     ]
 
@@ -30,7 +30,7 @@ enum MCPServer {
             case "initialize":
                 let version = params["protocolVersion"] as? String ?? "2025-06-18"
                 reply(id, result: ["protocolVersion": version, "capabilities": ["tools": [:]],
-                                   "serverInfo": ["name": "supershot", "version": "0.1.0"]])
+                                   "serverInfo": ["name": "makeshot", "version": "0.1.0"]])
             case "ping":
                 reply(id, result: [:])
             case "tools/list":
@@ -49,7 +49,7 @@ enum MCPServer {
 
     static func toolResult(_ r: [String: Any]) -> [String: Any] {
         guard r["ok"] as? Bool == true else {
-            return ["content": [["type": "text", "text": r["error"] as? String ?? "SuperShot did not answer."]], "isError": true]
+            return ["content": [["type": "text", "text": r["error"] as? String ?? "MakeShot did not answer."]], "isError": true]
         }
         var content: [[String: Any]] = []
         if let b64 = r["png_base64"] as? String, !b64.isEmpty {
@@ -70,19 +70,19 @@ enum MCPServer {
         FileHandle.standardOutput.write(data)
     }
 
-    /// Sends one request to the app and waits for the answer; starts SuperShot when it is not running.
+    /// Sends one request to the app and waits for the answer; starts MakeShot when it is not running.
     static func ask(_ req: [String: Any]) -> [String: Any] {
         if let r = connectAndAsk(req) { return r }
         let open = Process()
         open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        open.arguments = ["-g", "-b", "dev.mtl.supershot"]
+        open.arguments = ["-g", "-b", "dev.mtl.makeshot"]
         try? open.run()
         open.waitUntilExit()
         for _ in 0..<20 {
             Thread.sleep(forTimeInterval: 0.25)
             if let r = connectAndAsk(req) { return r }
         }
-        return ["ok": false, "error": "SuperShot is not running, or agent access is off (SuperShot → Settings → General → Allow AI agents)."]
+        return ["ok": false, "error": "MakeShot is not running, or agent access is off (MakeShot → Settings → General → Allow AI agents)."]
     }
 
     private static func connectAndAsk(_ req: [String: Any]) -> [String: Any]? {
@@ -92,7 +92,7 @@ enum MCPServer {
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let path = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("SuperShot/agent.sock").path
+            .appendingPathComponent("MakeShot/agent.sock").path
         withUnsafeMutableBytes(of: &addr.sun_path) { buf in
             path.utf8CString.withUnsafeBytes { buf.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0.prefix(buf.count))) }
         }

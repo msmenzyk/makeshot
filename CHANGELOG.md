@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Renamed the app from SuperShot to MakeShot: new bundle ID, `makeshot://` links and MCP server name. Existing settings, history and saved tokens carry over on first launch.
+
 ### Added
 - Send to Slack from the card, the editor and the menu: workspace, searchable channels and people, recent channels first, optional message. Several workspaces, tokens in the Keychain.
 - Share button (macOS share menu) on cards and in the editor.

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug! Tip: **Report a Problem…** in the SuperShot menu fills in the versions for you.
+        Thanks for reporting a bug! Tip: **Report a Problem…** in the MakeShot menu fills in the versions for you.
   - type: textarea
     id: description
     attributes:
@@ -38,8 +38,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: SuperShot version
-      description: Menu → About SuperShot
+      label: MakeShot version
+      description: Menu → About MakeShot
   - type: input
     id: macos
     attributes:

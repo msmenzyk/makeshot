@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Migration.run()
         installEditMenu()
         Focus.watchWindows()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -45,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             do {
                 try SMAppService.mainApp.register()
             } catch let error as NSError {
-                NSLog("SuperShot: login item failed: \(error)")
+                NSLog("MakeShot: login item failed: \(error)")
             }
         }
 
@@ -58,13 +59,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         applyShortcuts()
         if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
 
-        // `open SuperShot.app --args --annotate <file>` opens a file straight in the editor (handy for testing).
+        // `open MakeShot.app --args --annotate <file>` opens a file straight in the editor (handy for testing).
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--annotate"), i + 1 < args.count {
             annotate(URL(fileURLWithPath: args[i + 1]))
         }
         if args.contains("--about") { About.show() }
-        // `--focus-test <file>`: open About, close it, then write which app is in front (it should not be SuperShot).
+        // `--focus-test <file>`: open About, close it, then write which app is in front (it should not be MakeShot).
         if let i = args.firstIndex(of: "--focus-test"), i + 1 < args.count {
             let out = args[i + 1]
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -109,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
                 overlay?.show(keys: "⌘⇧4")
                 overlay?.ripple(at: NSPoint(x: screen.frame.midX + 120, y: screen.frame.minY + 120), right: false)
                 defer { overlay?.stop() }
-                NSLog("SuperShot: record test started=\(ok)")
+                NSLog("MakeShot: record test started=\(ok)")
                 if args.contains("--with-pause") {
                     // 1 s recorded, 2 s paused, 1 s recorded: the video should last about 2 s.
                     try? await Task.sleep(for: .seconds(1))
@@ -122,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
                 }
                 let out = await rec.stop()
                 let gif = out != nil ? await VideoTools.gif(from: url) : nil
-                NSLog("SuperShot: record test video=\(out?.path ?? "nil") gif=\(gif?.path ?? "nil")")
+                NSLog("MakeShot: record test video=\(out?.path ?? "nil") gif=\(gif?.path ?? "nil")")
             }
         }
         if args.contains("--menu") {
@@ -149,7 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             return true
         }
         img.isTemplate = true
-        img.accessibilityDescription = "SuperShot"
+        img.accessibilityDescription = "MakeShot"
         return img
     }
 
@@ -157,7 +158,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         for url in urls {
             // Nothing from the link is shown or run before links are allowed.
             guard let cmd = URLCommands.parse(url) else {
-                if Prefs.shared.urlSchemeAllowed { Toast.show("Unknown supershot:// link") }
+                if Prefs.shared.urlSchemeAllowed { Toast.show("Unknown makeshot:// link") }
                 continue
             }
             guard URLCommands.allowed(for: cmd) else { return }
@@ -169,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         }
     }
 
-    /// Opening SuperShot again (Finder, Spotlight, Raycast) shows Settings, in case the menu bar icon is hidden.
+    /// Opening MakeShot again (Finder, Spotlight, Raycast) shows Settings, in case the menu bar icon is hidden.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         SettingsWindow.show()
         return false
@@ -233,12 +234,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         settings.keyEquivalent = ","
         menu.addItem(settings)
         menu.addItem(.separator())
-        menu.addItem(item("About SuperShot", #selector(showAbout), symbol: "info.circle"))
+        menu.addItem(item("About MakeShot", #selector(showAbout), symbol: "info.circle"))
         menu.addItem(item("Report a Problem…", #selector(reportProblem), symbol: "exclamationmark.bubble"))
         menu.addItem(item("Contact Support…", #selector(contactSupport), symbol: "envelope"))
-        menu.addItem(item("Sponsor SuperShot…", #selector(donate), symbol: "heart"))
+        menu.addItem(item("Sponsor MakeShot…", #selector(donate), symbol: "heart"))
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit SuperShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit MakeShot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         menu.addItem(quit)
         statusItem.menu = menu
@@ -318,7 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             do {
                 handle(Shot(image: try await Capture.screen(screen, cursor: prefs.captureCursor, hideDesktopIcons: prefs.hideDesktopIcons), scale: screen.backingScaleFactor))
             } catch {
-                NSLog("SuperShot: full screen capture failed: \(error)")
+                NSLog("MakeShot: full screen capture failed: \(error)")
                 Toast.show("Screen capture failed. Check Screen Recording permission.")
             }
         }
