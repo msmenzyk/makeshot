@@ -48,7 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             }
         }
 
-        prefs.onChange = { [weak self] in self?.applyShortcuts() }
+        AgentServer.shared.update(enabled: prefs.agentAccess)
+        prefs.onChange = { [weak self] in
+            self?.applyShortcuts()
+            AgentServer.shared.update(enabled: Prefs.shared.agentAccess)
+        }
         RecordingController.shared.onStateChange = { [weak self] on in self?.recordingChanged(on) }
         applyShortcuts()
         if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }

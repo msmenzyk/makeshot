@@ -364,3 +364,14 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(AppDelegate.agentPath(URL(fileURLWithPath: "/tmp/Super Shot 1.png")) == "\"/tmp/Super Shot 1.png\"")
     #expect(URLCommands.parse(URL(string: "supershot://capture-agent")!) == .action(.agent))
 }
+
+@Test func mcpToolResultsMapToContent() {
+    let ok = MCPServer.toolResult(["ok": true, "path": "/tmp/a.png", "png_base64": "iVBORw0K"])
+    let content = ok["content"] as? [[String: Any]] ?? []
+    #expect(content.first?["type"] as? String == "image")
+    #expect(content.first?["mimeType"] as? String == "image/png")
+    #expect(content.last?["text"] as? String == "Saved to /tmp/a.png")
+    let err = MCPServer.toolResult(["ok": false, "error": "Agent access is off."])
+    #expect(err["isError"] as? Bool == true)
+    #expect(MCPServer.tools.map { $0["name"] as? String } == ["capture_screen", "capture_window", "select_area", "latest_capture", "list_windows"])
+}

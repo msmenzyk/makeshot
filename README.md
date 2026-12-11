@@ -39,6 +39,17 @@ Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screen
 
 `supershot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings` and `annotate?path=/absolute/file.png`. Try `open supershot://capture-area` in Terminal. SuperShot asks once before it accepts links (Settings → General).
 
+## AI agents (MCP)
+
+SuperShot is also an MCP server, so Claude Code, Codex and other agents can take screenshots themselves: `capture_screen`, `capture_window` (by app name), `select_area` (you pick, the agent waits), `latest_capture` and `list_windows`. The running app does the capture, so the agent needs no Screen Recording permission.
+
+1. Turn on Settings → General → **Allow AI agents to take screenshots**. Each agent capture shows a message.
+2. Add it to Claude Code:
+
+```sh
+claude mcp add supershot -- ~/Applications/SuperShot.app/Contents/MacOS/SuperShot --mcp
+```
+
 ## Quick Start
 
 There is no signed download yet, so build it from source.
