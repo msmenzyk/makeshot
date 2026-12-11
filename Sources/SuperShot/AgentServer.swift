@@ -1,4 +1,6 @@
 import AppKit
+import Darwin
+import Security
 import ImageIO
 import ScreenCaptureKit
 import UniformTypeIdentifiers
@@ -55,7 +57,12 @@ final class AgentServer {
         src.setEventHandler { [weak self] in
             let client = accept(s, nil, nil)
             guard client >= 0 else { return }
-            self?.serve(client)
+            // Only SuperShot's own --mcp binary, run by this user, may talk to the socket.
+            guard let peer = AgentServer.authenticatedPeer(client) else {
+                close(client)
+                return
+            }
+            self?.serve(client, parent: peer.parent)
         }
         src.resume()
         source = src
@@ -70,7 +77,7 @@ final class AgentServer {
     }
 
     /// One JSON request line in, one JSON response line out, then the connection closes.
-    nonisolated private func serve(_ client: Int32) {
+    nonisolated private func serve(_ client: Int32, parent: (pid: pid_t, name: String)) {
         var data = Data()
         var buf = [UInt8](repeating: 0, count: 4096)
         while !data.contains(0x0A) {
@@ -81,7 +88,9 @@ final class AgentServer {
         }
         let request = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         Task { @MainActor in
-            let response = await AgentServer.handle(request)
+            let response = AgentServer.consent(for: parent)
+                ? await AgentServer.handle(request)
+                : ["ok": false, "error": "The user did not allow this agent to use SuperShot."]
             var out = (try? JSONSerialization.data(withJSONObject: response)) ?? Data("{\"ok\":false}".utf8)
             out.append(0x0A)
             self.io.async {
@@ -96,6 +105,76 @@ final class AgentServer {
                 close(client)
             }
         }
+    }
+
+    // MARK: Peer checks
+
+    /// The connecting process must run as this user and carry SuperShot's own code signature.
+    /// Returns the process that started it (the agent, such as Claude Code), for the consent prompt.
+    nonisolated static func authenticatedPeer(_ fd: Int32) -> (pid: pid_t, parent: (pid: pid_t, name: String))? {
+        var uid: uid_t = 0, gid: gid_t = 0
+        guard getpeereid(fd, &uid, &gid) == 0, uid == getuid() else { return nil }
+        var pid: pid_t = 0
+        var len = socklen_t(MemoryLayout<pid_t>.size)
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &len) == 0, pid > 0 else { return nil }
+        guard signedLikeUs(pid) else { return nil }
+        let ppid = processInfo(pid)?.ppid ?? 0
+        return (pid, (ppid, processInfo(ppid)?.name ?? "an unknown program"))
+    }
+
+    /// True when `pid` satisfies SuperShot's own designated requirement (same signer and identifier).
+    nonisolated private static func signedLikeUs(_ pid: pid_t) -> Bool {
+        var me: SecCode?
+        var staticMe: SecStaticCode?
+        var requirement: SecRequirement?
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let me,
+              SecCodeCopyStaticCode(me, [], &staticMe) == errSecSuccess, let staticMe,
+              SecCodeCopyDesignatedRequirement(staticMe, [], &requirement) == errSecSuccess, let requirement else { return false }
+        var peer: SecCode?
+        let attrs = [kSecGuestAttributePid: pid] as CFDictionary
+        guard SecCodeCopyGuestWithAttributes(nil, attrs, [], &peer) == errSecSuccess, let peer else { return false }
+        return SecCodeCheckValidity(peer, [], requirement) == errSecSuccess
+    }
+
+    nonisolated private static func processInfo(_ pid: pid_t) -> (ppid: pid_t, name: String)? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        let name = withUnsafeBytes(of: info.pbi_comm) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return (pid_t(info.pbi_ppid), name)
+    }
+
+    /// Agents allowed until SuperShot quits, by the pid of the program that started the MCP process.
+    private static var allowedClients: Set<pid_t> = []
+    private static var deniedClients: Set<pid_t> = []
+
+    /// Asks once per agent. "Don't Allow" is the default and "Allow" has no key equivalent.
+    static func consent(for parent: (pid: pid_t, name: String)) -> Bool {
+        if allowedClients.contains(parent.pid) { return true }
+        if deniedClients.contains(parent.pid) { return false }
+        NSApp.activate()
+        let alert = NSAlert()
+        alert.messageText = "Let “\(parent.name)” take screenshots?"
+        alert.informativeText = "An AI agent started from “\(parent.name)” (process \(parent.pid)) wants to use SuperShot to see your screen. If you allow it, it can take screenshots and read your latest capture until SuperShot quits. Each use shows a message."
+        let deny = alert.addButton(withTitle: "Don't Allow")
+        deny.keyEquivalent = "\r"
+        let allow = alert.addButton(withTitle: "Allow")
+        allow.keyEquivalent = ""
+        let ok = alert.runModal() == .alertSecondButtonReturn
+        if ok { allowedClients.insert(parent.pid) } else { deniedClients.insert(parent.pid) }
+        return ok
+    }
+
+    /// Windows of these apps are never captured for agents.
+    static let blockedApps = ["1password", "bitwarden", "lastpass", "dashlane", "keepass", "keychain access", "passwords"]
+
+    static func isBlocked(app name: String, bundle: String) -> Bool {
+        let n = name.lowercased(), b = bundle.lowercased()
+        return blockedApps.contains { n.contains($0) || b.contains($0.replacingOccurrences(of: " ", with: "")) }
+            || b == "com.apple.keychainaccess" || b == "com.apple.passwords"
     }
 
     // MARK: Tools
@@ -133,8 +212,10 @@ final class AgentServer {
                   let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
                 return ["ok": false, "error": "No screenshot in the history yet."]
             }
+            Toast.show("An agent read your latest screenshot")
             return ["ok": true, "path": item.path, "png_base64": preview(img)?.base64EncodedString() ?? ""]
         case "list_windows":
+            Toast.show("An agent listed your open windows")
             let list = await windowList().map { "\($0.app) — \($0.title)" }
             return ["ok": true, "text": list.joined(separator: "\n")]
         default:
@@ -183,7 +264,8 @@ final class AgentServer {
         let me = ProcessInfo.processInfo.processIdentifier
         return content.windows.compactMap { w in
             guard w.windowLayer == 0, w.frame.width > 80, w.frame.height > 60,
-                  let app = w.owningApplication, app.processID != me else { return nil }
+                  let app = w.owningApplication, app.processID != me,
+                  !isBlocked(app: app.applicationName, bundle: app.bundleIdentifier) else { return nil }
             return (w.windowID, app.applicationName, w.title ?? "", w.frame.width * w.frame.height)
         }
     }
@@ -193,7 +275,8 @@ final class AgentServer {
         guard !app.isEmpty, let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         else { return nil }
         let matches = content.windows.filter { w in
-            guard w.windowLayer == 0, let a = w.owningApplication else { return false }
+            guard w.windowLayer == 0, let a = w.owningApplication,
+                  !isBlocked(app: a.applicationName, bundle: a.bundleIdentifier) else { return false }
             return a.applicationName.lowercased().contains(app) || a.bundleIdentifier.lowercased().contains(app)
         }
         guard let best = matches.max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return nil }

@@ -401,3 +401,10 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     // The box covers the email on the right, not "Contact:" on the left, and sits on the text line.
     if let r = rects.first { #expect(r.minX > 150 && r.maxX < 700 && r.minY > 20 && r.maxY < 120, "\(r)") }
 }
+
+@MainActor @Test func agentsCannotTargetPasswordManagers() {
+    #expect(AgentServer.isBlocked(app: "1Password", bundle: "com.1password.1password"))
+    #expect(AgentServer.isBlocked(app: "Keychain Access", bundle: "com.apple.keychainaccess"))
+    #expect(AgentServer.isBlocked(app: "Bitwarden", bundle: "com.bitwarden.desktop"))
+    #expect(!AgentServer.isBlocked(app: "Google Chrome", bundle: "com.google.Chrome"))
+}
