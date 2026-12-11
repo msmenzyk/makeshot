@@ -296,3 +296,15 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(h.items.filter { $0.url == urls[urls.count - 3] }.count == 1)
     #expect(h.items.first?.url == urls[urls.count - 3])
 }
+
+@MainActor @Test func urlCommandsParse() {
+    #expect(URLCommands.parse(URL(string: "supershot://capture-area")!) == .action(.area))
+    #expect(URLCommands.parse(URL(string: "supershot://record")!) == .action(.record))
+    #expect(URLCommands.parse(URL(string: "SUPERSHOT://Capture-Window")!) == .action(.window))
+    #expect(URLCommands.parse(URL(string: "supershot:all-in-one")!) == .action(.allInOne))
+    #expect(URLCommands.parse(URL(string: "supershot://annotate?path=/tmp/a%20b.png")!) == .annotate(URL(fileURLWithPath: "/tmp/a b.png")))
+    // Relative paths and unknown commands are refused.
+    #expect(URLCommands.parse(URL(string: "supershot://annotate?path=a.png")!) == nil)
+    #expect(URLCommands.parse(URL(string: "supershot://rm-rf")!) == nil)
+    #expect(URLCommands.parse(URL(string: "https://capture-area")!) == nil)
+}

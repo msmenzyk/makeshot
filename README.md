@@ -34,6 +34,10 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 
 Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screenshot shortcuts turned off (System Settings → Keyboard → Keyboard Shortcuts → Screenshots).
 
+## Links for scripts and agents
+
+`supershot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings` and `annotate?path=/absolute/file.png`. Try `open supershot://capture-area` in Terminal. SuperShot asks once before it accepts links (Settings → General).
+
 ## Quick Start
 
 There is no signed download yet, so build it from source.

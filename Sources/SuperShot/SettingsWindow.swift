@@ -154,6 +154,10 @@ private struct GeneralTab: View {
             }
             Section("System") {
                 Toggle("Open at login", isOn: Binding(get: { loginOn }, set: { setLogin($0) }))
+                Toggle("Allow supershot:// links (scripts, Raycast, agents)", isOn: Binding(get: { p.urlSchemeAllowed }, set: {
+                    p.urlSchemeAllowed = $0
+                    p.urlSchemeDecided = true
+                }))
             }
             if Prefs.cleanShotInstalled {
                 Section("CleanShot X") {
