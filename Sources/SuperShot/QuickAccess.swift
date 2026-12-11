@@ -139,6 +139,7 @@ final class QuickCard: NSPanel {
         let poster = shot
         Task { @MainActor in
             if let gif = await VideoTools.gif(from: file) {
+                History.shared.add(gif, video: true)
                 QuickAccess.shared.show(poster, file: gif, video: true)
                 Toast.show("GIF ready")
             } else {
