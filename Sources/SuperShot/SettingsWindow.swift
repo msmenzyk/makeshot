@@ -271,6 +271,10 @@ private struct ScreenshotsTab: View {
                 Toggle("Use UTC time in file name", isOn: Binding(get: { p.utcTime }, set: { p.utcTime = $0 }))
                 Toggle("Add @2x to Retina screenshots", isOn: Binding(get: { p.retinaSuffix }, set: { p.retinaSuffix = $0 }))
             }
+            Section("Text recognition (OCR)") {
+                Toggle("Keep line breaks", isOn: Binding(get: { p.ocrKeepLineBreaks }, set: { p.ocrKeepLineBreaks = $0 }))
+                Toggle("Detect and repair links", isOn: Binding(get: { p.ocrDetectLinks }, set: { p.ocrDetectLinks = $0 }))
+            }
             Section("Cursor") {
                 Toggle("Include the mouse cursor in screenshots", isOn: Binding(get: { p.captureCursor }, set: { p.captureCursor = $0 }))
                 Toggle("Show the magnifier while selecting an area", isOn: Binding(get: { p.showMagnifier }, set: { p.showMagnifier = $0 }))
