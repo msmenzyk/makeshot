@@ -200,11 +200,11 @@ final class CardView: NSView, NSDraggingSource {
         edit.frame = NSRect(x: frame.width - d - m, y: m, width: d, height: d)
         let finder = makeButton("folder.fill", tip: "Show in Finder") { [weak self] in self?.card?.showInFinder() }
         finder.frame = NSRect(x: m, y: m, width: d, height: d)
-        let copy = makeTextButton("Copy") { [weak self] in self?.card?.copy() }
-        let save = makeTextButton("Save as…") { [weak self] in self?.card?.saveAs() }
-        let share = makeTextButton("Share…") {}
+        let copy = makeTextButton("Copy", symbol: "doc.on.doc") { [weak self] in self?.card?.copy() }
+        let save = makeTextButton("Save as…", symbol: "square.and.arrow.down") { [weak self] in self?.card?.saveAs() }
+        let share = makeTextButton("Share…", symbol: "square.and.arrow.up") {}
         (share as? ActionButton)?.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
-        let slack = makeTextButton("Slack…") { [weak self] in self?.card?.sendToSlack() }
+        let slack = makeTextButton("Slack…", symbol: "paperplane") { [weak self] in self?.card?.sendToSlack() }
         copy.frame = NSRect(x: frame.midX - 52, y: frame.midY + 31, width: 104, height: 26)
         save.frame = NSRect(x: frame.midX - 52, y: frame.midY + 1, width: 104, height: 26)
         share.frame = NSRect(x: frame.midX - 52, y: frame.midY - 29, width: 104, height: 26)
@@ -238,8 +238,12 @@ final class CardView: NSView, NSDraggingSource {
         return b
     }
 
-    private func makeTextButton(_ title: String, action: @escaping () -> Void) -> NSButton {
+    private func makeTextButton(_ title: String, symbol: String, action: @escaping () -> Void) -> NSButton {
         let b = ActionButton(action: action)
+        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        b.imagePosition = .imageLeading
+        b.imageHugsTitle = true
         b.attributedTitle = NSAttributedString(string: title, attributes: [
             .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
             .foregroundColor: NSColor(white: 0.1, alpha: 1),
