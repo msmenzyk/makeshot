@@ -170,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         case .timer: captureWithTimer()
         case .allInOne: AllInOne.toggle { [weak self] picked in self?.run(picked) }
         case .agent: captureForAgent()
+        case .scrolling: ScrollingCapture.shared.start { [weak self] shot in self?.handle(shot) }
         }
     }
 

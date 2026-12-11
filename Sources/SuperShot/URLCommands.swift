@@ -31,6 +31,7 @@ enum URLCommands {
         case "record", "record-screen": return .action(.record)
         case "all-in-one": return .action(.allInOne)
         case "capture-agent", "agent": return .action(.agent)
+        case "capture-scrolling", "scrolling": return .action(.scrolling)
         case "settings": return .settings
         case "annotate":
             guard let path = query.first(where: { $0.name == "path" })?.value, path.hasPrefix("/") else { return nil }

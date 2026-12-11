@@ -6,8 +6,8 @@ import SwiftUI
 enum AllInOne {
     private static var panel: NSPanel?
 
-    /// Actions shown in the bar, in order; the number keys 1 to 7 follow this order.
-    static let actions: [HotKeyAction] = [.area, .window, .fullscreen, .ocr, .previousArea, .timer, .record]
+    /// Actions shown in the bar, in order; the number keys 1 to 8 follow this order.
+    static let actions: [HotKeyAction] = [.area, .window, .fullscreen, .ocr, .scrolling, .previousArea, .timer, .record]
 
     static func toggle(run: @escaping (HotKeyAction) -> Void) {
         if panel != nil { close(); return }
@@ -79,6 +79,7 @@ struct AllInOneBar: View {
         case .record: "Record"
         case .allInOne: "All"
         case .agent: "Agent"
+        case .scrolling: "Scroll"
         }
     }
 
