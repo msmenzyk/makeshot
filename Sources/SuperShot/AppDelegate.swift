@@ -82,8 +82,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, RecordingMenuTarget {
                     include = [o.windowID]
                     try? await Task.sleep(for: .milliseconds(200))
                 }
+                var options = Recorder.Options()
+                options.systemAudio = args.contains("--audio")
                 let ok = (try? await rec.start(screen: Capture.displayID(of: screen), scale: screen.backingScaleFactor,
-                                               rect: rect, options: .init(), include: include)) != nil
+                                               rect: rect, options: options, include: include)) != nil
                 overlay?.show(keys: "⌘⇧4")
                 overlay?.ripple(at: NSPoint(x: screen.frame.midX + 120, y: screen.frame.minY + 120), right: false)
                 defer { overlay?.stop() }

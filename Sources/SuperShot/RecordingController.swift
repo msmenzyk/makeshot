@@ -57,7 +57,8 @@ final class RecordingController: ObservableObject {
         let rec = Recorder(url: url)
         recorder = rec
         showFrame(screen: screen, rect: rect)
-        let options = Recorder.Options(cursor: prefs.recordCursor, fullResolution: prefs.recordFullResolution, fps: prefs.recordFPS)
+        let options = Recorder.Options(cursor: prefs.recordCursor, fullResolution: prefs.recordFullResolution, fps: prefs.recordFPS,
+                                       systemAudio: prefs.recordSystemAudio, microphone: prefs.recordMicrophone)
         let displayID = Capture.displayID(of: screen)
         let scale = screen.backingScaleFactor
         var include: [CGWindowID] = []
@@ -91,6 +92,10 @@ final class RecordingController: ObservableObject {
         guard let rec = finishSession() else { return }
         Task { @MainActor in
             guard let url = await rec.stop() else { Toast.show("Nothing was recorded"); return }
+            if rec.needsMixdown {
+                Toast.show("Mixing audio…")
+                if !(await VideoTools.mixAudioTracks(url)) { Toast.show("Audio mixing failed, the file keeps two audio tracks") }
+            }
             if let poster = await VideoTools.thumbnail(url) {
                 QuickAccess.shared.showVideo(url, poster: Shot(image: poster, scale: 2))
             } else {

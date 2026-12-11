@@ -15,6 +15,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     private var stream: SCStream?
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
+    private var systemAudio: AVAssetWriterInput?
+    private var micAudio: AVAssetWriterInput?
     private var sessionStarted = false
     // Pause support: frames are dropped while paused, and later frames are shifted back by the paused time.
     private var paused = false
@@ -30,6 +32,22 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         var cursor = true
         var fullResolution = false
         var fps = 60
+        var systemAudio = false
+        var microphone = false
+    }
+
+    /// True when the file has both a system audio and a microphone track that still need mixing.
+    private(set) var needsMixdown = false
+
+    private static func audioInput() -> AVAssetWriterInput {
+        let i = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVSampleRateKey: 48_000,
+            AVNumberOfChannelsKey: 2,
+            AVEncoderBitRateKey: 160_000,
+        ])
+        i.expectsMediaDataInRealTime = true
+        return i
     }
 
     /// `rect` is in display points with a top-left origin.
@@ -55,6 +73,13 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         config.pixelFormat = kCVPixelFormatType_32BGRA
         config.colorSpaceName = CGColorSpace.sRGB
         config.queueDepth = 6
+        if options.systemAudio {
+            config.capturesAudio = true
+            config.excludesCurrentProcessAudio = true
+            config.sampleRate = 48_000
+            config.channelCount = 2
+        }
+        if options.microphone { config.captureMicrophone = true }
 
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
@@ -70,17 +95,32 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         input.expectsMediaDataInRealTime = true
         guard writer.canAdd(input) else { throw RecorderError.writerFailed }
         writer.add(input)
+        if options.systemAudio {
+            let a = Recorder.audioInput()
+            if writer.canAdd(a) { writer.add(a); systemAudio = a }
+        }
+        if options.microphone {
+            let a = Recorder.audioInput()
+            if writer.canAdd(a) { writer.add(a); micAudio = a }
+        }
+        needsMixdown = systemAudio != nil && micAudio != nil
         guard writer.startWriting() else { throw writer.error ?? RecorderError.writerFailed }
         self.writer = writer
         self.input = input
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        if options.systemAudio { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }
+        if options.microphone { try stream.addStreamOutput(self, type: .microphone, sampleHandlerQueue: queue) }
         try await stream.startCapture()
         self.stream = stream
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
+        if type == .audio || type == .microphone {
+            appendAudio(sb, to: type == .audio ? systemAudio : micAudio)
+            return
+        }
         guard type == .screen, sb.isValid,
               let attachments = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               let raw = attachments.first?[.status] as? Int,
@@ -102,12 +142,33 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     private static func now() -> CMTime { CMClockGetTime(CMClockGetHostTimeClock()) }
 
     /// Copy of a sample buffer with its timing moved earlier by `offset`.
+    /// Audio is kept only once the video has started, so both begin together; paused audio is dropped too.
+    private func appendAudio(_ sb: CMSampleBuffer, to input: AVAssetWriterInput?) {
+        guard let input, sb.isValid, sessionStarted, !paused, input.isReadyForMoreMediaData else { return }
+        if offset == .zero {
+            input.append(sb)
+        } else if let shifted = Recorder.shift(sb, by: offset) {
+            input.append(shifted)
+        }
+    }
+
+    /// Copy of a sample buffer with every sample's timing moved earlier by `offset` (works for video and audio).
     private static func shift(_ sb: CMSampleBuffer, by offset: CMTime) -> CMSampleBuffer? {
-        var timing = CMSampleTimingInfo(duration: sb.duration, presentationTimeStamp: sb.presentationTimeStamp - offset,
-                                        decodeTimeStamp: .invalid)
+        var count: CMItemCount = 0
+        CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
+        var timings = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: max(count, 1))
+        if count > 0 {
+            CMSampleBufferGetSampleTimingInfoArray(sb, entryCount: count, arrayToFill: &timings, entriesNeededOut: &count)
+        } else {
+            timings[0] = CMSampleTimingInfo(duration: sb.duration, presentationTimeStamp: sb.presentationTimeStamp, decodeTimeStamp: .invalid)
+        }
+        for i in timings.indices {
+            timings[i].presentationTimeStamp = timings[i].presentationTimeStamp - offset
+            if timings[i].decodeTimeStamp.isValid { timings[i].decodeTimeStamp = timings[i].decodeTimeStamp - offset }
+        }
         var out: CMSampleBuffer?
-        CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: sb, sampleTimingEntryCount: 1,
-                                              sampleTimingArray: &timing, sampleBufferOut: &out)
+        CMSampleBufferCreateCopyWithNewTiming(allocator: nil, sampleBuffer: sb, sampleTimingEntryCount: timings.count,
+                                              sampleTimingArray: &timings, sampleBufferOut: &out)
         return out
     }
 
@@ -158,6 +219,8 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
                 let end = (pausedAt ?? Recorder.now()) - offset
                 writer.endSession(atSourceTime: end)
                 input.markAsFinished()
+                systemAudio?.markAsFinished()
+                micAudio?.markAsFinished()
                 writer.finishWriting { [url] in
                     cont.resume(returning: writer.status == .completed ? url : nil)
                 }
@@ -166,8 +229,28 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     }
 }
 
-/// Video helpers: thumbnail and GIF export.
+/// Video helpers: audio mixdown, thumbnail and GIF export.
 enum VideoTools {
+    /// Mixes all audio tracks of a recording into one, so players that only play the first track
+    /// (Slack, browsers) still hear both the Mac and the microphone. Replaces the file; returns false on failure.
+    static func mixAudioTracks(_ url: URL) async -> Bool {
+        let asset = AVURLAsset(url: url)
+        guard let tracks = try? await asset.load(.tracks),
+              let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else { return false }
+        let audio = tracks.filter { $0.mediaType == .audio }
+        guard audio.count > 1 else { return true }
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = audio.map { AVMutableAudioMixInputParameters(track: $0) }
+        session.audioMix = mix
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".mix-\(UUID().uuidString).mp4")
+        guard (try? await session.export(to: tmp, as: .mp4)) != nil else {
+            try? FileManager.default.removeItem(at: tmp)
+            return false
+        }
+        guard (try? FileManager.default.replaceItemAt(url, withItemAt: tmp)) != nil else { return false }
+        return true
+    }
+
     static func thumbnail(_ url: URL) async -> CGImage? {
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         gen.appliesPreferredTrackTransform = true
