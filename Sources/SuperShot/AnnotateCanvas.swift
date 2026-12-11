@@ -162,13 +162,15 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
         selectedID = copy.id
     }
 
-    /// Covers the given image rectangles with blur shapes, as one undo step.
+    /// Covers the given image rectangles with solid black boxes, as one undo step.
+    /// Solid fills on purpose: blurred or pixelated text can sometimes be read back.
     func addRedactions(_ rects: [CGRect]) {
         guard !rects.isEmpty else { return }
         checkpoint()
         var style = MarkStyle()
-        style.blur = true
-        for r in rects { state.marks.append(Mark(kind: .pixelate(r), style: style)) }
+        style.color = .black
+        style.filled = true
+        for r in rects { state.marks.append(Mark(kind: .rect(r), style: style)) }
         selectedID = nil
     }
 

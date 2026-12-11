@@ -137,7 +137,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         case Item.undo:
             undoButton = iconButton("arrow.uturn.backward", tip: "Undo  ⌘Z") { [weak self] in self?.canvas.undo() }
             redoButton = iconButton("arrow.uturn.forward", tip: "Redo  ⇧⌘Z") { [weak self] in self?.canvas.redo() }
-            let redact = iconButton("eye.slash", tip: "Redact emails, keys and numbers") { [weak self] in self?.redact() }
+            let redact = iconButton("eye.slash", tip: "Redact emails, keys and numbers with black boxes") { [weak self] in self?.redact() }
             item.view = NSStackView(views: [undoButton, redoButton, redact])
         case Item.drag:
             let d = DragOutView { [weak self] in self?.exportFile() }
