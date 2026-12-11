@@ -135,11 +135,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
+            // Nothing from the link is shown or run before links are allowed.
             guard let cmd = URLCommands.parse(url) else {
-                Toast.show("Unknown link: \(url.absoluteString)")
+                if Prefs.shared.urlSchemeAllowed { Toast.show("Unknown supershot:// link") }
                 continue
             }
-            guard URLCommands.allowed() else { return }
+            guard URLCommands.allowed(for: cmd) else { return }
             switch cmd {
             case let .action(a): run(a)
             case let .annotate(file): annotate(file)
