@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-13
+
+### Fixed
+- Pressing ⌘Z after closing the editor no longer crashes the app.
+
+### Changed
+- Copy is now the second button on the capture card.
+
+### Added
+- `--settings <tab>` launch argument opens Settings on a given tab.
+
+## [0.1.0] - 2026-12-13
+
 ### Added
 - `make release`: universal build, Developer ID signing, notarization and a GitHub Release with MakeShot.zip.
 
