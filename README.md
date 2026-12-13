@@ -53,7 +53,7 @@ claude mcp add makeshot -- ~/Applications/MakeShot.app/Contents/MacOS/MakeShot -
 
 ## Quick Start
 
-There is no signed download yet, so build it from source.
+Download the signed and notarized app: [MakeShot.zip](https://github.com/msmenzyk/makeshot/releases/latest/download/MakeShot.zip). Unzip it, drag MakeShot to Applications and open it. You can also build it from source.
 
 ### Prerequisites
 

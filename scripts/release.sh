@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Builds a universal MakeShot.app, signs it with Developer ID, notarizes and staples it,
+# then uploads MakeShot.zip to a GitHub Release tagged with the version from Info.plist.
+# Needs: a "Developer ID Application" certificate and `xcrun notarytool store-credentials makeshot`.
+set -euo pipefail
+
+PROFILE="${NOTARY_PROFILE:-makeshot}"
+IDENTITY="${RELEASE_IDENTITY:-Developer ID Application}"
+VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
+TAG="v$VERSION"
+OUT=build/release
+APP="$OUT/MakeShot.app"
+ZIP="$OUT/MakeShot.zip"
+
+if gh release view "$TAG" >/dev/null 2>&1 && [[ "${1:-}" != "--no-upload" ]]; then
+  echo "Release $TAG already exists. Bump CFBundleShortVersionString in Resources/Info.plist first." >&2
+  exit 1
+fi
+
+swift build -c release --arch arm64 --arch x86_64
+rm -rf "$OUT"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp .build/apple/Products/Release/MakeShot "$APP/Contents/MacOS/MakeShot"
+cp Resources/Info.plist "$APP/Contents/Info.plist"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+codesign --force --options runtime --timestamp --entitlements Resources/MakeShot.entitlements --sign "$IDENTITY" "$APP"
+codesign --verify --strict --verbose=2 "$APP"
+
+ditto -c -k --keepParent "$APP" "$ZIP"
+xcrun notarytool submit "$ZIP" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$APP"
+rm "$ZIP"
+ditto -c -k --keepParent "$APP" "$ZIP"
+spctl --assess --type execute --verbose=2 "$APP"
+
+if [[ "${1:-}" == "--no-upload" ]]; then
+  echo "Built $ZIP (not uploaded)"
+  exit 0
+fi
+gh release create "$TAG" "$ZIP" --title "MakeShot $VERSION" --generate-notes
+echo "Published $TAG: https://github.com/msmenzyk/makeshot/releases/tag/$TAG"

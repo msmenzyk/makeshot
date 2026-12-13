@@ -2,7 +2,7 @@ APP      := build/MakeShot.app
 IDENTITY ?= Apple Development
 DEST     ?= $(HOME)/Applications
 
-.PHONY: build app install run clean icon
+.PHONY: build app install run clean icon release
 
 build:
 	swift build -c release
@@ -14,7 +14,7 @@ app: build
 	cp .build/release/MakeShot $(APP)/Contents/MacOS/MakeShot
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	cp Resources/AppIcon.icns $(APP)/Contents/Resources/AppIcon.icns
-	codesign --force --options runtime --sign "$(IDENTITY)" $(APP)
+	codesign --force --options runtime --entitlements Resources/MakeShot.entitlements --sign "$(IDENTITY)" $(APP)
 
 install: app
 	-pkill -x MakeShot
@@ -33,3 +33,7 @@ icon:
 	rm -rf build/AppIcon.iconset
 	swift scripts/make-icon.swift build/AppIcon.iconset
 	iconutil -c icns build/AppIcon.iconset -o Resources/AppIcon.icns
+
+# Signed, notarized universal build uploaded to GitHub Releases (see scripts/release.sh).
+release:
+	scripts/release.sh
