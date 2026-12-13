@@ -503,6 +503,8 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
         guard let tv = textView else { return }
         textView = nil
         let text = tv.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        // The text view's typing undo actions point at its storage, which goes away with it.
+        window?.undoManager?.removeAllActions(withTarget: tv.textStorage as Any)
         tv.removeFromSuperview()
         defer { editingID = nil; needsDisplay = true }
         if let id = editingID {
