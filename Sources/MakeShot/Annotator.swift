@@ -294,6 +294,9 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     }
 
     func windowWillClose(_ notification: Notification) {
+        // Without this, Cmd+Z after closing replays undo actions on the freed editor and crashes.
+        canvas.commitText()
+        window?.undoManager?.removeAllActions()
         Annotator.open.removeAll { $0 === self }
     }
 
