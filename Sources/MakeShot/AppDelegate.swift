@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         }
         RecordingController.shared.onStateChange = { [weak self] on in self?.recordingChanged(on) }
         applyShortcuts()
-        if !CGPreflightScreenCaptureAccess() { CGRequestScreenCaptureAccess() }
+        if !ScreenPermission.granted { ScreenPermission.ask() }
 
         // `open MakeShot.app --args --annotate <file>` opens a file straight in the editor (handy for testing).
         let args = CommandLine.arguments
@@ -320,7 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
                 handle(Shot(image: try await Capture.screen(screen, cursor: prefs.captureCursor, hideDesktopIcons: prefs.hideDesktopIcons), scale: screen.backingScaleFactor))
             } catch {
                 NSLog("MakeShot: full screen capture failed: \(error)")
-                Toast.show("Screen capture failed. Check Screen Recording permission.")
+                ScreenPermission.captureFailed()
             }
         }
     }
@@ -349,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     private func captureArea(display: CGDirectDisplayID, rect: CGRect) {
         Task { @MainActor in
             guard let shot = try? await Capture.area(display: display, rect: rect, cursor: prefs.captureCursor, hideDesktopIcons: prefs.hideDesktopIcons) else {
-                Toast.show("Screen capture failed. Check Screen Recording permission.")
+                ScreenPermission.captureFailed()
                 return
             }
             handle(shot)

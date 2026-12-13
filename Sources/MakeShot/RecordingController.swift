@@ -125,7 +125,7 @@ final class RecordingController: ObservableObject {
             guard (try? await rec.start(screen: displayID, scale: scale, rect: rect, options: options, include: include)) != nil else {
                 self.recorder = nil
                 self.hideChrome()
-                Toast.show("Recording failed. Check Screen Recording permission.")
+                ScreenPermission.captureFailed("Recording failed.")
                 return
             }
             self.recordedBefore = 0
