@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-enum SettingsTab: Hashable { case general, shortcuts, quickAccess, screenshots, recording, slack, ai }
+enum SettingsTab: String, CaseIterable { case general, shortcuts, quickAccess, screenshots, recording, slack, ai }
 
 /// Which tab is open, so other windows can open Settings on a given tab.
 @MainActor

@@ -80,6 +80,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
                 }
             }
         }
+        // `--settings <tab>` opens Settings on one tab (general, shortcuts, quickAccess, screenshots, recording, slack, ai).
+        if let i = args.firstIndex(of: "--settings"), i + 1 < args.count, let tab = SettingsTab(rawValue: args[i + 1]) {
+            SettingsWindow.show(tab: tab)
+        }
         if args.contains("--settings-slack") { SettingsWindow.show(tab: .slack) }
         if args.contains("--all-in-one") { run(.allInOne) }
         if let i = args.firstIndex(of: "--slack-send"), i + 1 < args.count {
