@@ -209,13 +209,13 @@ final class CardView: NSView, NSDraggingSource {
         (share as? ActionButton)?.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
         let slack = makeButton("paperplane", tip: "Send to Slack…", size: 15) { [weak self] in self?.card?.sendToSlack() }
         let big: CGFloat = 38, gap: CGFloat = 10
-        let row = [copy, save, share, slack]
+        let row = [save, copy, share, slack]
         let rowWidth = CGFloat(row.count) * big + CGFloat(row.count - 1) * gap
         for (i, b) in row.enumerated() {
             b.frame = NSRect(x: frame.midX - rowWidth / 2 + CGFloat(i) * (big + gap), y: frame.midY - big / 2, width: big, height: big)
             b.layer?.cornerRadius = big / 2
         }
-        buttons = [close, pin, edit, finder, copy, save, share, slack]
+        buttons = [close, pin, edit, finder, save, copy, share, slack]
         buttons.forEach { $0.isHidden = true; addSubview($0) }
     }
 
