@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Without Screen Recording permission, MakeShot now offers to open the right System Settings pane instead of only showing a message.
 - Renamed the app from SuperShot to MakeShot: new bundle ID, `makeshot://` links and MCP server name. Existing settings, history and saved tokens carry over on first launch.
 
 ### Added

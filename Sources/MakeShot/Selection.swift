@@ -51,7 +51,7 @@ final class SelectionController {
                 frozen.append((screen, try await Capture.screen(screen, cursor: cursor, hideDesktopIcons: hideIcons)))
             } catch {
                 NSLog("MakeShot: screen capture failed: \(error)")
-                Toast.show("Screen capture failed. Check Screen Recording permission.")
+                ScreenPermission.captureFailed()
                 finish(nil)
                 return
             }
