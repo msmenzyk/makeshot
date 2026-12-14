@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Releases ship a notarized MakeShot.dmg with an Applications shortcut, so the app installs by drag and drop.
+
 ## [0.1.1] - 2026-12-13
 
 ### Fixed
