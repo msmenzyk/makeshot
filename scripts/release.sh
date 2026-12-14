@@ -52,3 +52,14 @@ if [[ "${1:-}" == "--no-upload" ]]; then
 fi
 gh release create "$TAG" "$DMG" "$ZIP" --title "MakeShot $VERSION" --generate-notes
 echo "Published $TAG: https://github.com/msmenzyk/makeshot/releases/tag/$TAG"
+
+# Point the Homebrew cask in msmenzyk/homebrew-tap at the new DMG.
+CASK=Casks/makeshot.rb
+SHA=$(shasum -a 256 "$DMG" | cut -d' ' -f1)
+FILE_SHA=$(gh api "repos/msmenzyk/homebrew-tap/contents/$CASK" --jq .sha)
+gh api "repos/msmenzyk/homebrew-tap/contents/$CASK" --jq .content | base64 --decode \
+  | sed -e "s/^  version \".*\"/  version \"$VERSION\"/" -e "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" \
+  | base64 | tr -d '\n' > "$OUT/cask.b64"
+gh api -X PUT "repos/msmenzyk/homebrew-tap/contents/$CASK" -f message="chore: makeshot $VERSION" \
+  -f sha="$FILE_SHA" -F content=@"$OUT/cask.b64" --silent
+echo "Updated the Homebrew cask to $VERSION"
