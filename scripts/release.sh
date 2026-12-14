@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds a universal MakeShot.app, signs it with Developer ID, notarizes and staples it,
-# then uploads MakeShot.zip to a GitHub Release tagged with the version from Info.plist.
+# then uploads MakeShot.dmg and MakeShot.zip to a GitHub Release tagged with the version from Info.plist.
 # Needs: a "Developer ID Application" certificate and `xcrun notarytool store-credentials makeshot`.
 set -euo pipefail
 
@@ -11,6 +11,7 @@ TAG="v$VERSION"
 OUT=build/release
 APP="$OUT/MakeShot.app"
 ZIP="$OUT/MakeShot.zip"
+DMG="$OUT/MakeShot.dmg"
 
 if gh release view "$TAG" >/dev/null 2>&1 && [[ "${1:-}" != "--no-upload" ]]; then
   echo "Release $TAG already exists. Bump CFBundleShortVersionString in Resources/Info.plist first." >&2
@@ -33,9 +34,21 @@ rm "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 spctl --assess --type execute --verbose=2 "$APP"
 
+# The DMG holds the app and an Applications shortcut, so users drag it into /Applications.
+STAGE="$OUT/dmg"
+mkdir -p "$STAGE"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+hdiutil create -volname MakeShot -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+rm -rf "$STAGE"
+codesign --force --timestamp --sign "$IDENTITY" "$DMG"
+xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
+xcrun stapler staple "$DMG"
+spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+
 if [[ "${1:-}" == "--no-upload" ]]; then
-  echo "Built $ZIP (not uploaded)"
+  echo "Built $DMG and $ZIP (not uploaded)"
   exit 0
 fi
-gh release create "$TAG" "$ZIP" --title "MakeShot $VERSION" --generate-notes
+gh release create "$TAG" "$DMG" "$ZIP" --title "MakeShot $VERSION" --generate-notes
 echo "Published $TAG: https://github.com/msmenzyk/makeshot/releases/tag/$TAG"
