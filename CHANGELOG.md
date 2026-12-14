@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Homebrew cask: `brew install --cask msmenzyk/tap/makeshot`. `make release` updates it after each release.
+
 ## [0.1.2] - 2026-12-14
 
 ### Added
