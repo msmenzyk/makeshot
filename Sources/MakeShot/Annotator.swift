@@ -378,12 +378,8 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     func canvasRequestsDone() { finish() }
     func canvasRequestsCopy() { copyResult() }
     func canvasRequestsPrint() {
-        guard let window, let r = result() else { return }
-        let size = NSSize(width: CGFloat(r.image.width) / r.scale, height: CGFloat(r.image.height) / r.scale)
-        let view = NSImageView(frame: NSRect(origin: .zero, size: size))
-        view.image = NSImage(cgImage: r.image, size: size)
-        let op = NSPrintOperation(view: view)
-        op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        guard let window, let shot = result() else { return }
+        Printing.print(shot, in: window)
     }
 
     func canvasRequestsAddCapture() {

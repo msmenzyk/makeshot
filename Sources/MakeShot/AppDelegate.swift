@@ -164,6 +164,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
+            // Finder "Open With" and drops on the Dock icon send plain files.
+            if url.isFileURL { openFile(url); continue }
             // Nothing from the link is shown or run before links are allowed.
             guard let cmd = URLCommands.parse(url) else {
                 if Prefs.shared.urlSchemeAllowed { Toast.show("Unknown makeshot:// link") }
@@ -176,6 +178,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             case let .editVideo(file): VideoEditorController.open(file)
             case .settings: SettingsWindow.show()
             }
+        }
+    }
+
+    /// Images open in the editor, videos in the video editor.
+    private func openFile(_ url: URL) {
+        let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
+        switch OpenWith.kind(of: type) {
+        case .image: annotate(url)
+        case .video: VideoEditorController.open(url)
+        case nil: Toast.show("MakeShot can't open \(url.lastPathComponent)")
         }
     }
 
@@ -201,7 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         case .qaCloseAll: QuickAccess.shared.closeAll()
         case .qaToggle: QuickAccess.shared.toggleHidden()
         case .restoreLast: restoreLastCapture()
-        case .openHistory: showHistoryMenu()
+        case .openHistory: HistoryWindowController.show()
         case .togglePins:
             if PinWindow.hasPins { Toast.show(PinWindow.toggleVisibility() ? "Pins shown" : "Pins hidden") } else { Toast.show("No pins") }
         case .closePins: PinWindow.closeAll()
@@ -261,6 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         sub.delegate = self
         recent.submenu = sub
         menu.addItem(recent)
+        menu.addItem(item("Capture History…", #selector(openHistoryWindow), symbol: "square.grid.2x2"))
         menu.addItem(item("Pin Last Capture", #selector(pinLast), symbol: "pin"))
         menu.addItem(item("Annotate Last Capture", #selector(annotateLast), symbol: "pencil.tip.crop.circle"))
         menu.addItem(item("Annotate Image…", #selector(annotateFile), symbol: "photo.badge.plus"))
@@ -499,13 +512,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         fillHistory(menu)
     }
 
-    /// Pops the recent captures list up at the mouse, for the Open Capture History shortcut.
-    private func showHistoryMenu() {
-        let menu = NSMenu(title: "Recent Captures")
-        fillHistory(menu)
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
     /// Reopens the newest capture from history in a Quick Access card.
     private func restoreLastCapture() {
         guard let item = History.shared.recent.first else { Toast.show("No captures yet"); return }
@@ -534,7 +540,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     private func fillHistory(_ menu: NSMenu) {
         menu.removeAllItems()
-        let items = History.shared.recent
+        let items = Array(History.shared.recent.prefix(History.menuLimit))
         if items.isEmpty {
             menu.addItem(NSMenuItem(title: "No captures yet", action: nil, keyEquivalent: ""))
             return
@@ -565,6 +571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     }
 
     @objc private func clearHistory() { History.shared.clear() }
+    @objc private func openHistoryWindow() { HistoryWindowController.show() }
 
     @objc private func pinLast() {
         if let s = lastShot { PinWindow.pin(s) } else { Toast.show("Nothing captured yet") }
