@@ -5,7 +5,7 @@ import Testing
 
 @MainActor @Test func extraActionsHaveNoDefaultKey() {
     let extras = HotKeyAction.allCases.filter(\.isExtra)
-    #expect(extras.count == 10)
+    #expect(extras.count == 13)
     #expect(extras.allSatisfy { $0.defaultCombo == nil })
     // The original actions keep their keys, except the timer.
     let core = HotKeyAction.allCases.filter { !$0.isExtra && $0 != .timer }
