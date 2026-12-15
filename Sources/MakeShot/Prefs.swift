@@ -128,6 +128,7 @@ final class Prefs: ObservableObject {
             "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": false, "recordFullResolution": false, "recordFPS": 60,
             "scaleTo1x": false, "shotBorder": false, "shotBackground": false, "shotBackgroundPreset": 0, "showCoordinates": false,
         ])
+        d.register(defaults: ["recordMaxResolution": "original", "recordDim": true])
     }
 
     private func set(_ value: Any?, _ key: String) {
@@ -201,6 +202,14 @@ final class Prefs: ObservableObject {
     var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
     /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
+    /// "original", "4k", "1080p" or "720p". See `RecordingSize`.
+    var recordMaxResolution: String { get { d.string(forKey: "recordMaxResolution") ?? "original" } set { set(newValue, "recordMaxResolution") } }
+    /// Mic and Mac sound stay as two tracks in the MP4 instead of being mixed into one.
+    var recordSeparateTracks: Bool { get { d.bool(forKey: "recordSeparateTracks") } set { set(newValue, "recordSeparateTracks") } }
+    var recordMono: Bool { get { d.bool(forKey: "recordMono") } set { set(newValue, "recordMono") } }
+    var recordCamera: Bool { get { d.bool(forKey: "recordCamera") } set { set(newValue, "recordCamera") } }
+    /// Dim the screen outside the recorded area.
+    var recordDim: Bool { get { d.bool(forKey: "recordDim") } set { set(newValue, "recordDim") } }
     var recordFPS: Int { get { d.integer(forKey: "recordFPS") } set { set(newValue, "recordFPS") } }
 
     var qaTop: Bool { get { d.bool(forKey: "qaTop") } set { set(newValue, "qaTop") } }

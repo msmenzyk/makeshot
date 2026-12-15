@@ -34,17 +34,20 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         var fps = 60
         var systemAudio = false
         var microphone = false
+        var maxResolution = RecordingSize.Limit.original
+        var mono = false
+        var separateTracks = false
     }
 
     /// True when the file has both a system audio and a microphone track that still need mixing.
     private(set) var needsMixdown = false
 
-    private static func audioInput() -> AVAssetWriterInput {
+    private static func audioInput(channels: Int) -> AVAssetWriterInput {
         let i = AVAssetWriterInput(mediaType: .audio, outputSettings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: 48_000,
-            AVNumberOfChannelsKey: 2,
-            AVEncoderBitRateKey: 160_000,
+            AVNumberOfChannelsKey: channels,
+            AVEncoderBitRateKey: 160_000 / 2 * channels,
         ])
         i.expectsMediaDataInRealTime = true
         return i
@@ -61,13 +64,12 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         let excepted = content.windows.filter { include.contains($0.windowID) }
         let filter = SCContentFilter(display: display, excludingApplications: me, exceptingWindows: excepted)
 
-        let pxScale = options.fullResolution ? scale : 1
-        // H.264 needs even dimensions.
-        func even(_ v: CGFloat) -> Int { max(2, Int((v * pxScale).rounded()) & ~1) }
+        let size = RecordingSize.pixels(points: rect.size, scale: scale, retina: options.fullResolution, limit: options.maxResolution)
+        let channels = options.mono ? 1 : 2
         let config = SCStreamConfiguration()
         config.sourceRect = rect
-        config.width = even(rect.width)
-        config.height = even(rect.height)
+        config.width = Int(size.width)
+        config.height = Int(size.height)
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(options.fps))
         config.showsCursor = options.cursor
         config.pixelFormat = kCVPixelFormatType_32BGRA
@@ -77,7 +79,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
             config.capturesAudio = true
             config.excludesCurrentProcessAudio = true
             config.sampleRate = 48_000
-            config.channelCount = 2
+            config.channelCount = channels
         }
         if options.microphone { config.captureMicrophone = true }
 
@@ -96,14 +98,14 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         guard writer.canAdd(input) else { throw RecorderError.writerFailed }
         writer.add(input)
         if options.systemAudio {
-            let a = Recorder.audioInput()
+            let a = Recorder.audioInput(channels: channels)
             if writer.canAdd(a) { writer.add(a); systemAudio = a }
         }
         if options.microphone {
-            let a = Recorder.audioInput()
+            let a = Recorder.audioInput(channels: channels)
             if writer.canAdd(a) { writer.add(a); micAudio = a }
         }
-        needsMixdown = systemAudio != nil && micAudio != nil
+        needsMixdown = systemAudio != nil && micAudio != nil && !options.separateTracks
         guard writer.startWriting() else { throw writer.error ?? RecorderError.writerFailed }
         self.writer = writer
         self.input = input

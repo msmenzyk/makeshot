@@ -11,6 +11,7 @@ final class RecordingController: ObservableObject {
     private var barPanel: NSPanel?
     private var area: (screen: NSScreen, rect: CGRect)?
     private var overlay: RecordingOverlay?
+    private var camera: CameraBubble?
 
     /// Time recorded so far, without pauses.
     private var recordedBefore: TimeInterval = 0
@@ -107,7 +108,9 @@ final class RecordingController: ObservableObject {
         recorder = rec
         if frameWindow == nil { showFrame(screen: screen, rect: rect) }
         let options = Recorder.Options(cursor: prefs.recordCursor, fullResolution: prefs.recordFullResolution, fps: prefs.recordFPS,
-                                       systemAudio: prefs.recordSystemAudio, microphone: prefs.recordMicrophone)
+                                       systemAudio: prefs.recordSystemAudio, microphone: prefs.recordMicrophone,
+                                       maxResolution: RecordingSize.Limit(rawValue: prefs.recordMaxResolution) ?? .original,
+                                       mono: prefs.recordMono, separateTracks: prefs.recordSeparateTracks)
         let displayID = Capture.displayID(of: screen)
         let scale = screen.backingScaleFactor
         var include: [CGWindowID] = []
@@ -117,6 +120,11 @@ final class RecordingController: ObservableObject {
             o.start()
             overlay = o
             include = [o.windowID]
+        }
+        if prefs.recordCamera, let bubble = CameraBubble.make(screen: screen, near: globalRect(screen, rect)) {
+            bubble.show()
+            camera = bubble
+            include.append(bubble.windowID)
         }
         Task { @MainActor in
             // Give the overlay window a moment to show up in ScreenCaptureKit's window list.
@@ -241,6 +249,7 @@ final class RecordingController: ObservableObject {
         w.hasShadow = false
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let mask = MaskView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        mask.dim = Prefs.shared.recordDim
         let g = globalRect(screen, rect)
         mask.hole = g.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
         w.contentView = mask
@@ -280,6 +289,8 @@ final class RecordingController: ObservableObject {
     private func hideChrome() {
         overlay?.stop()
         overlay = nil
+        camera?.close()
+        camera = nil
         frameWindow?.orderOut(nil)
         frameWindow = nil
         barPanel?.orderOut(nil)
@@ -354,13 +365,16 @@ private struct BarIcon: View {
 /// Dimmed screen with the recorded area left clear and a dashed red edge around it.
 final class MaskView: NSView {
     var hole: NSRect = .zero { didSet { needsDisplay = true } }
+    var dim = true
 
     override func draw(_ dirtyRect: NSRect) {
         let dim = NSBezierPath(rect: bounds)
         dim.append(NSBezierPath(rect: hole))
         dim.windingRule = .evenOdd
-        NSColor.black.withAlphaComponent(0.5).setFill()
-        dim.fill()
+        if self.dim {
+            NSColor.black.withAlphaComponent(0.5).setFill()
+            dim.fill()
+        }
         let edge = NSBezierPath(rect: hole.insetBy(dx: -1.5, dy: -1.5))
         edge.lineWidth = 2
         edge.setLineDash([6, 4], count: 2, phase: 0)
