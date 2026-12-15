@@ -191,7 +191,7 @@ struct WallpaperSections: View {
             Button("Reset Defaults") {
                 WallpaperSettings.reset()
                 model.settings = WallpaperSettings.load()
-                p.windowShadow = true
+                p.windowShadow = false
             }
         }
     }
