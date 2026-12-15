@@ -192,6 +192,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         case .allInOne: AllInOne.toggle { [weak self] picked in self?.run(picked) }
         case .agent: captureForAgent()
         case .scrolling: ScrollingCapture.shared.start { [weak self] shot in self?.handle(shot) }
+        case .restoreLast: restoreLastCapture()
+        case .openHistory: showHistoryMenu()
+        case .togglePins:
+            if PinWindow.hasPins { Toast.show(PinWindow.toggleVisibility() ? "Pins shown" : "Pins hidden") } else { Toast.show("No pins") }
+        case .closePins: PinWindow.closeAll()
+        case .pinLast: pinLast()
+        case .pinImage: pinImageFile()
+        case .copyArea: captureAreaOnly { shot in
+            Output.copy(shot)
+            Toast.show("Copied")
+        }
+        case .saveArea: captureAreaOnly { [weak self] shot in
+            guard let file = Output.save(shot) else { return }
+            if self?.prefs.keepHistory == true { History.shared.add(file, video: false) }
+            Toast.show("Saved")
+        }
+        case .annotateArea: captureAreaOnly { [weak self] shot in
+            Annotator.open(shot) { edited in self?.handle(edited) }
+        }
+        case .pinArea: captureAreaOnly { PinWindow.pin($0) }
         }
     }
 
@@ -209,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     private func buildMenu() {
         let menu = NSMenu()
-        for a in HotKeyAction.allCases {
+        func actionItem(_ a: HotKeyAction) -> NSMenuItem {
             let item = NSMenuItem(title: a.title, action: #selector(runAction(_:)), keyEquivalent: "")
             if let c = prefs.combo(a) {
                 // The menu shows the shortcut; the real trigger is the global hotkey.
@@ -219,8 +239,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             item.image = NSImage(systemSymbolName: a.symbol, accessibilityDescription: nil)
             item.representedObject = a.rawValue
             item.target = self
-            menu.addItem(item)
+            return item
         }
+        for a in HotKeyAction.allCases where !a.isExtra { menu.addItem(actionItem(a)) }
+        let more = item("More Actions", #selector(noop), symbol: "ellipsis.circle")
+        let moreMenu = NSMenu(title: "More Actions")
+        for a in HotKeyAction.allCases where a.isExtra { moreMenu.addItem(actionItem(a)) }
+        more.submenu = moreMenu
+        menu.addItem(more)
         menu.addItem(.separator())
         let recent = item("Recent Captures", #selector(noop), symbol: "clock.arrow.circlepath")
         let sub = NSMenu(title: "Recent Captures")
@@ -450,6 +476,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     /// Fills the Recent Captures submenu each time it opens.
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu.title == "Recent Captures" else { return }
+        fillHistory(menu)
+    }
+
+    /// Pops the recent captures list up at the mouse, for the Open Capture History shortcut.
+    private func showHistoryMenu() {
+        let menu = NSMenu(title: "Recent Captures")
+        fillHistory(menu)
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    /// Reopens the newest capture from history in a Quick Access card.
+    private func restoreLastCapture() {
+        guard let item = History.shared.recent.first else { Toast.show("No captures yet"); return }
+        History.reopen(item)
+    }
+
+    /// Area capture that skips the after-capture settings: the caller does one thing with the shot.
+    private func captureAreaOnly(_ done: @escaping (Shot) -> Void) {
+        SelectionController.start(mode: .area) { [weak self] shot in
+            guard let shot else { return }
+            self?.lastShot = shot
+            if self?.prefs.playSounds == true { NSSound(named: "Grab")?.play() }
+            done(shot)
+        }
+    }
+
+    @objc private func pinImageFile() {
+        Focus.take()
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.directoryURL = Output.folder
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let shot = AppDelegate.loadShot(url) else { Toast.show("Can't open \(url.lastPathComponent)"); return }
+        PinWindow.pin(shot)
+    }
+
+    private func fillHistory(_ menu: NSMenu) {
         menu.removeAllItems()
         let items = History.shared.recent
         if items.isEmpty {
@@ -483,7 +546,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     @objc private func clearHistory() { History.shared.clear() }
 
-    @objc private func pinLast() { if let s = lastShot { PinWindow.pin(s) } }
+    @objc private func pinLast() {
+        if let s = lastShot { PinWindow.pin(s) } else { Toast.show("Nothing captured yet") }
+    }
 
     @objc private func annotateLast() {
         guard let s = lastShot else { return }
@@ -500,16 +565,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         if panel.runModal() == .OK, let url = panel.url { annotate(url) }
     }
 
+    /// Reads an image file as a Shot, using its DPI for the scale.
+    static func loadShot(_ url: URL) -> Shot? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        let dpi = props?[kCGImagePropertyDPIWidth] as? CGFloat ?? 144
+        return Shot(image: img, scale: max(1, (dpi / 72).rounded()))
+    }
+
     /// Opens an image file in the editor. Done writes the result back to the same file.
     func annotate(_ url: URL) {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+        guard let shot = AppDelegate.loadShot(url) else {
             Toast.show("Can't open \(url.lastPathComponent)")
             return
         }
-        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
-        let dpi = props?[kCGImagePropertyDPIWidth] as? CGFloat ?? 144
-        let shot = Shot(image: img, scale: max(1, (dpi / 72).rounded()))
         Annotator.open(shot) { edited in
             Output.save(edited, to: url)
             Output.copy(edited)

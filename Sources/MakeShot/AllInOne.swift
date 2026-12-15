@@ -83,6 +83,7 @@ struct AllInOneBar: View {
         case .allInOne: "All"
         case .agent: "Agent"
         case .scrolling: "Scroll"
+        default: a.title
         }
     }
 

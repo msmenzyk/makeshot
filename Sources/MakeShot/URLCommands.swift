@@ -32,6 +32,16 @@ enum URLCommands {
         case "all-in-one": return .action(.allInOne)
         case "capture-agent", "agent": return .action(.agent)
         case "capture-scrolling", "scrolling": return .action(.scrolling)
+        case "restore-last", "restore-last-capture": return .action(.restoreLast)
+        case "history", "open-history": return .action(.openHistory)
+        case "toggle-pins": return .action(.togglePins)
+        case "close-pins": return .action(.closePins)
+        case "pin-last": return .action(.pinLast)
+        case "pin-image": return .action(.pinImage)
+        case "capture-area-copy": return .action(.copyArea)
+        case "capture-area-save": return .action(.saveArea)
+        case "capture-area-annotate": return .action(.annotateArea)
+        case "capture-area-pin": return .action(.pinArea)
         case "settings": return .settings
         case "annotate":
             guard let path = query.first(where: { $0.name == "path" })?.value, path.hasPrefix("/") else { return nil }
