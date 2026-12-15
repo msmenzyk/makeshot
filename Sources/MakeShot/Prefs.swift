@@ -107,7 +107,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
 @MainActor
 final class Prefs: ObservableObject {
     static let shared = Prefs()
-    private let d = UserDefaults.standard
+    let d = UserDefaults.standard
 
     /// Fires after any change, so the app can re-register shortcuts.
     var onChange: (() -> Void)?
@@ -120,9 +120,10 @@ final class Prefs: ObservableObject {
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
             "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": false, "recordFullResolution": false, "recordFPS": 60,
         ])
+        registerExtraDefaults()
     }
 
-    private func set(_ value: Any?, _ key: String) {
+    func set(_ value: Any?, _ key: String) {
         objectWillChange.send()
         d.set(value, forKey: key)
         onChange?()
@@ -214,7 +215,7 @@ final class Prefs: ObservableObject {
                       "%H": two(c.hour), "%M": two(c.minute), "%S": two(c.second)]
         for (k, v) in tokens { name = name.replacingOccurrences(of: k, with: v) }
         name = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
-        return name + (retina && retinaSuffix ? "@2x" : "") + "." + (ext ?? (format == "jpg" ? "jpg" : "png"))
+        return name + (retina && retinaSuffix ? "@2x" : "") + "." + (ext ?? imageFormat.rawValue)
     }
 
     // MARK: Import from CleanShot X
@@ -229,7 +230,6 @@ final class Prefs: ObservableObject {
         var done: [String] = []
         if let path = cs.string(forKey: "exportPath") { saveFolder = URL(fileURLWithPath: path); done.append("folder") }
         if let parts = cs.array(forKey: "mediaNameTemplate") as? [String] { nameTemplate = parts.joined(); done.append("file name") }
-        if let f = cs.string(forKey: "screenshotFormat") { format = f == "jpg" || f == "jpeg" ? "jpg" : "png" }
         if cs.object(forKey: "useUTCTimezoneInFilename") != nil { utcTime = cs.bool(forKey: "useUTCTimezoneInFilename") }
         if cs.object(forKey: "add2xRetinaSuffix") != nil { retinaSuffix = cs.bool(forKey: "add2xRetinaSuffix") }
         if cs.object(forKey: "playSounds") != nil { playSounds = cs.bool(forKey: "playSounds"); done.append("sounds") }
@@ -246,6 +246,7 @@ final class Prefs: ObservableObject {
             afterSave = actions.contains(2)
             done.append("after-capture actions")
         }
+        done += importExtraFromCleanShot(cs)
         if includeShortcuts {
             let map: [(String, HotKeyAction)] = [("LAVAtakeArea", .area), ("LAVAtakeWindow", .window),
                                                  ("LAVAtakeFullscreen", .fullscreen), ("LAVAtakeOCR", .ocr)]

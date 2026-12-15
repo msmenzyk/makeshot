@@ -38,10 +38,32 @@ final class History {
     private init() {
         if let data = UserDefaults.standard.data(forKey: key),
            let list = try? JSONDecoder().decode([Item].self, from: data) { items = list }
+        // Prefs is created lazily and History.init runs on the main actor, so this is safe at launch.
+        pruneExpired()
     }
 
-    /// Items whose files still exist, newest first.
-    var recent: [Item] { items.filter { FileManager.default.fileExists(atPath: $0.path) } }
+    /// True when an item is older than `days` days. 0 means captures never expire.
+    static func isExpired(_ date: Date, days: Int, now: Date = Date()) -> Bool {
+        days > 0 && now.timeIntervalSince(date) > Double(days) * 86_400
+    }
+
+    /// Items whose files still exist and are not expired, newest first.
+    var recent: [Item] {
+        let days = Prefs.shared.keepHistoryDays
+        return items.filter { FileManager.default.fileExists(atPath: $0.path) && !History.isExpired($0.date, days: days) }
+    }
+
+    /// Forgets expired items and deletes their private copies.
+    func pruneExpired() {
+        let days = Prefs.shared.keepHistoryDays
+        let old = items.filter { History.isExpired($0.date, days: days) }
+        guard !old.isEmpty else { return }
+        for item in old where item.path.hasPrefix(History.privateFolder.path) {
+            try? FileManager.default.removeItem(at: item.url)
+        }
+        items.removeAll { item in old.contains(item) }
+        persist()
+    }
 
     func add(_ url: URL, video: Bool, date: Date = Date()) {
         items.removeAll { $0.path == url.path }

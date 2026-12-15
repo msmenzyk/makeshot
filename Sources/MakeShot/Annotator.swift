@@ -52,7 +52,8 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         canvas.delegate = self
         buildToolbar(window)
         buildContent(window)
-        select(tool: .arrow)
+        let prefs = Prefs.shared
+        select(tool: prefs.annotateRememberBackground && prefs.annotateBackgroundOpen ? .background : .arrow)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -182,7 +183,9 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     }
 
     @objc private func toolClicked() {
-        select(tool: tools[toolControl.selectedSegment])
+        let tool = tools[toolControl.selectedSegment]
+        if Prefs.shared.annotateRememberBackground { Prefs.shared.annotateBackgroundOpen = tool == .background }
+        select(tool: tool)
     }
 
     func select(tool: Tool) {

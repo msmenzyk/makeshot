@@ -258,13 +258,16 @@ enum VideoTools {
         return try? await gen.image(at: .zero).image
     }
 
-    /// Writes an animated GIF next to the video. Defaults match CleanShot X: 15 fps, at most 800 px wide.
-    static func gif(from url: URL, fps: Int = 15, maxWidth: CGFloat = 800) async -> URL? {
+    /// Writes an animated GIF next to the video. The defaults match CleanShot X: 15 fps, at most 800 px wide.
+    static func gif(from url: URL, settings: GifSettings = GifSettings()) async -> URL? {
         let asset = AVURLAsset(url: url)
         guard let duration = try? await asset.load(.duration), duration.seconds > 0 else { return nil }
+        let fps = max(1, settings.fps)
+        let size = (try? await asset.loadTracks(withMediaType: .video).first?.load(.naturalSize)) ?? CGSize(width: 800, height: 600)
+        let width = settings.targetWidth(sourceWidth: max(1, size.width))
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: maxWidth, height: maxWidth * 4)
+        gen.maximumSize = CGSize(width: width, height: width * 4)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 60)
 
@@ -274,14 +277,29 @@ enum VideoTools {
         for await result in gen.images(for: times) {
             if let image = try? result.image { frames.append(image) }
         }
-        // ImageIO needs the exact frame count up front, so the frames are collected first.
+        // Frames that repeat the one before are dropped and the first one stays on screen longer.
+        let runs = settings.optimize
+            ? GifSettings.mergeRuns(frames.map(pixelHash))
+            : frames.indices.map { (index: $0, count: 1) }
         let out = url.deletingPathExtension().appendingPathExtension("gif")
+        // ImageIO needs the exact frame count up front, so the frames are collected first.
         guard !frames.isEmpty,
-              let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.gif.identifier as CFString, frames.count, nil)
+              let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.gif.identifier as CFString, runs.count, nil)
         else { return nil }
         CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        let frameProps = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1.0 / Double(fps)]] as CFDictionary
-        frames.forEach { CGImageDestinationAddImage(dest, $0, frameProps) }
+        for run in runs {
+            let props = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: Double(run.count) / Double(fps)]] as CFDictionary
+            CGImageDestinationAddImage(dest, frames[run.index], props)
+        }
         return CGImageDestinationFinalize(dest) ? out : nil
+    }
+
+    /// Hash of the pixels, to spot frames that did not change.
+    static func pixelHash(_ image: CGImage) -> Int {
+        var hasher = Hasher()
+        hasher.combine(image.width)
+        hasher.combine(image.height)
+        if let data = image.dataProvider?.data { hasher.combine(data as Data) }
+        return hasher.finalize()
     }
 }

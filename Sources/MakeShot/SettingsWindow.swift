@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-enum SettingsTab: String, CaseIterable { case general, shortcuts, quickAccess, screenshots, recording, slack, ai }
+enum SettingsTab: String, CaseIterable { case general, shortcuts, quickAccess, screenshots, recording, annotate, advanced, slack, ai, about }
 
 /// Which tab is open, so other windows can open Settings on a given tab.
 @MainActor
@@ -46,11 +46,14 @@ struct SettingsView: View {
             QuickAccessTab().tabItem { Label("Quick Access", systemImage: "square.stack") }.tag(SettingsTab.quickAccess)
             ScreenshotsTab().tabItem { Label("Screenshots", systemImage: "camera") }.tag(SettingsTab.screenshots)
             RecordingTab().tabItem { Label("Recording", systemImage: "record.circle") }.tag(SettingsTab.recording)
+            AnnotateTab().tabItem { Label("Annotate", systemImage: "pencil.tip") }.tag(SettingsTab.annotate)
+            AdvancedTab().tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }.tag(SettingsTab.advanced)
             SlackTab().tabItem { Label("Slack", systemImage: "number") }.tag(SettingsTab.slack)
             AITab().tabItem { Label("AI", systemImage: "sparkles") }.tag(SettingsTab.ai)
+            AboutTab().tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsTab.about)
         }
         .padding(20)
-        .frame(width: 600, height: 500)
+        .frame(width: 760, height: 520)
     }
 }
 
@@ -176,10 +179,9 @@ private struct GeneralTab: View {
                     Button("Open") { NSWorkspace.shared.open(p.saveFolder) }
                 }
             }
-            Section("After capture") {
-                Toggle("Show Quick Access overlay", isOn: Binding(get: { p.afterQuickAccess }, set: { p.afterQuickAccess = $0 }))
-                Toggle("Copy to clipboard", isOn: Binding(get: { p.afterCopy }, set: { p.afterCopy = $0 }))
-                Toggle("Save to folder", isOn: Binding(get: { p.afterSave }, set: { p.afterSave = $0 }))
+            AfterCaptureMatrix()
+            GeneralExtras()
+            Section("History") {
                 Toggle("Keep recent captures in the menu", isOn: Binding(get: { p.keepHistory }, set: {
                     p.keepHistory = $0
                     if !$0 { History.shared.clear() }
@@ -188,7 +190,6 @@ private struct GeneralTab: View {
                     Text("Saving is off, so recent captures are kept in a private folder (only you can read it, not backed up) until they drop off the list or you clear it.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Toggle("Play sound", isOn: Binding(get: { p.playSounds }, set: { p.playSounds = $0 }))
             }
             Section("System") {
                 Toggle("Open at login", isOn: Binding(get: { loginOn }, set: { setLogin($0) }))
@@ -278,12 +279,7 @@ private struct QuickAccessTab: View {
                 Text("Bottom right").tag(false)
             }
             Toggle("Close after dragging", isOn: Binding(get: { p.qaCloseAfterDrag }, set: { p.qaCloseAfterDrag = $0 }))
-            Picker("Close automatically", selection: Binding(get: { p.qaAutoClose }, set: { p.qaAutoClose = $0 })) {
-                Text("Never").tag(0)
-                Text("After 10 seconds").tag(10)
-                Text("After 30 seconds").tag(30)
-                Text("After 1 minute").tag(60)
-            }
+            QuickAccessExtras()
         }
         .formStyle(.grouped)
     }
@@ -295,10 +291,6 @@ private struct ScreenshotsTab: View {
     var body: some View {
         Form {
             Section("File") {
-                Picker("Format", selection: Binding(get: { p.format }, set: { p.format = $0 })) {
-                    Text("PNG").tag("png")
-                    Text("JPG").tag("jpg")
-                }
                 TextField("File name", text: Binding(get: { p.nameTemplate }, set: { p.nameTemplate = $0 }))
                 Text("Tokens: %y year, %m month, %d day, %H hour, %M minute, %S second")
                     .font(.caption).foregroundStyle(.secondary)
@@ -306,10 +298,7 @@ private struct ScreenshotsTab: View {
                 Toggle("Use UTC time in file name", isOn: Binding(get: { p.utcTime }, set: { p.utcTime = $0 }))
                 Toggle("Add @2x to Retina screenshots", isOn: Binding(get: { p.retinaSuffix }, set: { p.retinaSuffix = $0 }))
             }
-            Section("Text recognition (OCR)") {
-                Toggle("Keep line breaks", isOn: Binding(get: { p.ocrKeepLineBreaks }, set: { p.ocrKeepLineBreaks = $0 }))
-                Toggle("Detect and repair links", isOn: Binding(get: { p.ocrDetectLinks }, set: { p.ocrDetectLinks = $0 }))
-            }
+            ScreenshotExtras()
             Section("Cursor") {
                 Toggle("Include the mouse cursor in screenshots", isOn: Binding(get: { p.captureCursor }, set: { p.captureCursor = $0 }))
                 Toggle("Hide desktop icons in screenshots", isOn: Binding(get: { p.hideDesktopIcons }, set: { p.hideDesktopIcons = $0 }))
@@ -354,13 +343,15 @@ private struct RecordingTab: View {
                     Text("5 seconds").tag(5)
                 }
                 Picker("Frame rate", selection: Binding(get: { p.recordFPS }, set: { p.recordFPS = $0 })) {
+                    Text("24 fps").tag(24)
                     Text("30 fps").tag(30)
                     Text("60 fps").tag(60)
                 }
             } footer: {
-                Text("Videos are saved as MP4 in the screenshots folder. Retina resolution makes files about four times bigger. Use the GIF button on the card to make a GIF (15 fps, up to 800 px wide).")
+                Text("Videos are saved as MP4 in the screenshots folder. Retina resolution makes files about four times bigger. Use the GIF button on the card to make a GIF (see the GIF settings below).")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            RecordingExtras()
         }
         .formStyle(.grouped)
     }
