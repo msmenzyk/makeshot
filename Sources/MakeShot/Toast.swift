@@ -5,7 +5,8 @@ import AppKit
 enum Toast {
     private static var panel: NSPanel?
 
-    static func show(_ text: String) {
+    /// With `onClick`, the toast stays longer and opens something when clicked.
+    static func show(_ text: String, onClick: (() -> Void)? = nil) {
         panel?.orderOut(nil)
         let label = NSTextField(labelWithString: text)
         label.font = .systemFont(ofSize: 13, weight: .medium)
@@ -19,7 +20,7 @@ enum Toast {
         p.level = .statusBar
         p.isOpaque = false
         p.backgroundColor = .clear
-        p.ignoresMouseEvents = true
+        p.ignoresMouseEvents = onClick == nil
         let bg = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         bg.material = .hudWindow
         bg.state = .active
@@ -27,14 +28,29 @@ enum Toast {
         bg.layer?.cornerRadius = 10
         label.frame.origin = NSPoint(x: 16, y: 9)
         bg.addSubview(label)
+        if let onClick {
+            let button = NSButton(frame: bg.bounds)
+            button.isTransparent = true
+            button.target = ToastAction.shared
+            button.action = #selector(ToastAction.fire)
+            ToastAction.shared.handler = { onClick(); p.orderOut(nil) }
+            bg.addSubview(button)
+        }
         p.contentView = bg
         p.orderFrontRegardless()
         panel = p
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (onClick == nil ? 1.8 : 6)) {
             guard panel === p else { return }
             NSAnimationContext.runAnimationGroup({ $0.duration = 0.3; p.animator().alphaValue = 0 }) {
                 p.orderOut(nil)
             }
         }
     }
+}
+
+@MainActor
+final class ToastAction: NSObject {
+    static let shared = ToastAction()
+    var handler: (() -> Void)?
+    @objc func fire() { handler?() }
 }
