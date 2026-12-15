@@ -205,9 +205,14 @@ struct Mark {
     func arrowPoints(_ a: CGPoint, _ b: CGPoint) -> [CGPoint] {
         guard style.arrow == 4 else { return [a, b] }
         let c = Mark.curveControl(a, b)
-        return (0...16).map { i in
-            let t = CGFloat(i) / 16, u = 1 - t
-            return CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y)
+        return (0...16).map { (i: Int) -> CGPoint in
+            let t: CGFloat = CGFloat(i) / 16
+            let u: CGFloat = 1 - t
+            // Quadratic Bezier weights, split up so the type checker stays fast.
+            let wa: CGFloat = u * u, wc: CGFloat = 2 * u * t, wb: CGFloat = t * t
+            let x: CGFloat = wa * a.x + wc * c.x + wb * b.x
+            let y: CGFloat = wa * a.y + wc * c.y + wb * b.y
+            return CGPoint(x: x, y: y)
         }
     }
 
