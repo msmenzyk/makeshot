@@ -366,7 +366,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     /// Select an area, save it, and copy the file path, ready to paste into Claude Code or Codex.
     func captureForAgent() {
         SelectionController.start(mode: .area) { [weak self] shot in
-            guard let self, let shot else { return }
+            guard let self, let raw = shot else { return }
+            let shot = ShotProcessor.process(raw)
             let folder = self.prefs.afterSave ? Output.folder : FileManager.default.temporaryDirectory
             guard let file = Output.save(shot, to: Output.uniqueURL(folder.appendingPathComponent(Output.fileName(for: shot)))) else { return }
             if self.prefs.keepHistory { History.shared.add(file, video: false) }
@@ -414,8 +415,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         }
     }
 
-    private func handle(_ shot: Shot?) {
-        guard let shot else { return }
+    private func handle(_ raw: Shot?) {
+        guard let raw else { return }
+        let shot = ShotProcessor.process(raw)
         lastShot = shot
         let file = prefs.afterSave ? Output.save(shot) : nil
         // With saving off, a file is written only when the user keeps history (Settings → General).

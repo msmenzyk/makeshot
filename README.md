@@ -16,6 +16,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 - Share menu (AirDrop, Mail, Messages, Notes).
 - Pin a screenshot above all windows.
 - Annotate editor: select, move and resize shapes; arrow, line, rectangle, ellipse, pencil, text, counter, highlighter, pixelate or blur, spotlight, crop, and a gradient background with padding. Undo and redo, zoom, drag out. Opens any image file too.
+- Screenshot output options: scale Retina shots to 1x, add a 1 px border, add a gradient background to every capture (hold Shift to skip it), and show x, y coordinates while selecting.
 - Settings for the folder, file name, after-capture actions and shortcuts, with an import of your CleanShot X settings.
 - Opens at login.
 

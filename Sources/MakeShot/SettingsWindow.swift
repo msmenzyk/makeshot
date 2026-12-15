@@ -325,6 +325,19 @@ private struct ScreenshotsTab: View {
                 Toggle("Hide desktop icons in screenshots", isOn: Binding(get: { p.hideDesktopIcons }, set: { p.hideDesktopIcons = $0 }))
                 Toggle("Show the magnifier while selecting an area", isOn: Binding(get: { p.showMagnifier }, set: { p.showMagnifier = $0 }))
             }
+            Section("Screenshots") {
+                Toggle("Scale Retina screenshots to 1x", isOn: Binding(get: { p.scaleTo1x }, set: { p.scaleTo1x = $0 }))
+                Toggle("Add a 1 px border to all screenshots", isOn: Binding(get: { p.shotBorder }, set: { p.shotBorder = $0 }))
+                Toggle("Show coordinates while selecting an area", isOn: Binding(get: { p.showCoordinates }, set: { p.showCoordinates = $0 }))
+                Toggle("Add a background to every screenshot", isOn: Binding(get: { p.shotBackground }, set: { p.shotBackground = $0 }))
+                if p.shotBackground {
+                    Picker("Background", selection: Binding(get: { p.shotBackgroundPreset }, set: { p.shotBackgroundPreset = $0 })) {
+                        ForEach(Palette.backgrounds.indices, id: \.self) { Text(Palette.backgrounds[$0].name).tag($0) }
+                    }
+                    Text("Hold Shift when you finish selecting to skip the background.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
             Section("Window capture") {
                 Toggle("Include window shadow", isOn: Binding(get: { p.windowShadow }, set: { p.windowShadow = $0 }))
             }
