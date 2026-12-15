@@ -190,6 +190,12 @@ private struct GeneralTab: View {
                 }
                 Toggle("Play sound", isOn: Binding(get: { p.playSounds }, set: { p.playSounds = $0 }))
             }
+            Section("Annotate") {
+                Toggle("Automatically expand the canvas for shapes outside the image", isOn: Binding(get: { p.annotateAutoExpand }, set: { p.annotateAutoExpand = $0 }))
+                Toggle("Keep the editor window on top", isOn: Binding(get: { p.annotateAlwaysOnTop }, set: { p.annotateAlwaysOnTop = $0 }))
+                Toggle("Inverse arrow direction (hold ⌥ to flip it)", isOn: Binding(get: { p.annotateInverseArrow }, set: { p.annotateInverseArrow = $0 }))
+                Toggle("Show colour names in the colour picker", isOn: Binding(get: { p.annotateColorNames }, set: { p.annotateColorNames = $0 }))
+            }
             Section("System") {
                 Toggle("Open at login", isOn: Binding(get: { loginOn }, set: { setLogin($0) }))
                 Toggle("Allow AI agents to take screenshots (MCP)", isOn: Binding(get: { p.agentAccess }, set: { p.agentAccess = $0 }))

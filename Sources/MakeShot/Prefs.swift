@@ -232,6 +232,11 @@ final class Prefs: ObservableObject {
         lastIssueRepo = repo
         issueRepos = ([repo] + issueRepoList.filter { $0 != repo }).prefix(10).joined(separator: ", ")
     }
+    // Annotate editor (CleanShot X parity).
+    var annotateAutoExpand: Bool { get { d.bool(forKey: "annotateAutoExpand") } set { set(newValue, "annotateAutoExpand") } }
+    var annotateAlwaysOnTop: Bool { get { d.bool(forKey: "annotateAlwaysOnTop") } set { set(newValue, "annotateAlwaysOnTop") } }
+    var annotateInverseArrow: Bool { get { d.bool(forKey: "annotateInverseArrow") } set { set(newValue, "annotateInverseArrow") } }
+    var annotateColorNames: Bool { get { d.bool(forKey: "annotateColorNames") } set { set(newValue, "annotateColorNames") } }
     var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
     /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }

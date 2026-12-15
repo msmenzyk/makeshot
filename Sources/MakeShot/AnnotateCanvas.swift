@@ -7,6 +7,9 @@ protocol CanvasDelegate: AnyObject {
     func canvasRequestsTool(_ tool: Tool)
     func canvasRequestsDone()
     func canvasRequestsCopy()
+    func canvasRequestsPrint()
+    func canvasRequestsAddCapture()
+    func canvasRequestsAddFile()
     func canvasRequestsClose()
     func canvasRequestsZoom(_ command: String)
 }
@@ -30,6 +33,14 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
         }
     }
     var style = MarkStyle()
+    /// Grow the canvas for shapes outside the image. Read from Prefs when the editor opens.
+    var autoExpand = Prefs.shared.annotateAutoExpand {
+        didSet { updateSize(); needsDisplay = true }
+    }
+    /// Draw arrows from the end towards the start; the Option key flips it per arrow.
+    var inverseArrow = Prefs.shared.annotateInverseArrow
+    /// Copied shape, shared between editor windows.
+    static var objectClipboard: Mark?
     var selectedID: UUID? {
         didSet { needsDisplay = true; delegate?.canvasSelectionChanged() }
     }
@@ -69,7 +80,7 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
 
     var scale: CGFloat { shot.scale }
     var imageSize: CGSize { CGSize(width: shot.image.width, height: shot.image.height) }
-    var layout: DocLayout { DocLayout(imageSize: imageSize, state: state, scale: scale, editingCrop: tool == .crop) }
+    var layout: DocLayout { DocLayout(imageSize: imageSize, state: state, scale: scale, editingCrop: tool == .crop, autoExpand: autoExpand) }
     var selected: Mark? { state.marks.first { $0.id == selectedID } }
     var isDirty: Bool { !undoStack.isEmpty }
     private var mag: CGFloat { enclosingScrollView?.magnification ?? 1 }
@@ -160,6 +171,52 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
         if case let .counter(p, _) = copy.kind { copy.kind = .counter(p, nextCounter) }
         state.marks.append(copy)
         selectedID = copy.id
+    }
+
+    /// Copies the selected shape inside the editor. Returns false when nothing is selected.
+    @discardableResult
+    func copySelected() -> Bool {
+        guard let m = selected else { return false }
+        AnnotateCanvas.objectClipboard = m
+        return true
+    }
+
+    func pasteObject() {
+        guard let m = AnnotateCanvas.objectClipboard else { return }
+        checkpoint()
+        var copy = m.moved(16 * scale, 16 * scale)
+        copy.id = UUID()
+        if case let .counter(p, _) = copy.kind { copy.kind = .counter(p, nextCounter) }
+        AnnotateCanvas.objectClipboard = copy
+        state.marks.append(copy)
+        selectedID = copy.id
+    }
+
+    /// Adds a picture as a shape you can move, resize and delete. It is centred in the visible part of the
+    /// image and shrunk to fit inside about 60% of it.
+    func addImage(_ picture: Shot) {
+        commitText()
+        let area = layout.viewport
+        let k = scale / picture.scale
+        var w = CGFloat(picture.image.width) * k, h = CGFloat(picture.image.height) * k
+        let fit = min(1, area.width * 0.6 / w, area.height * 0.6 / h)
+        w *= fit; h *= fit
+        checkpoint()
+        let r = CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h).integral
+        let m = Mark(kind: .image(r, picture.image), style: style)
+        state.marks.append(m)
+        tool = .select
+        selectedID = m.id
+        delegate?.canvasRequestsTool(.select)
+    }
+
+    /// = and - step the size of the selected shape and of the current tool: small, medium, large.
+    func stepSize(_ delta: Int) {
+        guard (selected?.tool ?? tool).usesSize else { return }
+        let next = min(2, max(0, style.size + delta))
+        guard next != style.size else { return }
+        applyStyle(key: "size") { $0.size = next }
+        delegate?.canvasSelectionChanged()
     }
 
     /// Covers the given image rectangles with solid black boxes, as one undo step.
@@ -313,7 +370,9 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
             selectedID = m.id
         default:
             checkpoint()
-            let m = Mark(kind: initialKind(at: p), style: style)
+            var st = style
+            if tool == .filledRect { st.filled = true }
+            let m = Mark(kind: initialKind(at: p), style: st)
             state.marks.append(m)
             drag = .creating(m.id, p)
         }
@@ -343,7 +402,9 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
         case let .creating(id, start):
             update(id) { m in
                 switch m.kind {
-                case .arrow: m.kind = .arrow(start, shift ? Geo.snap45(from: start, to: p) : p)
+                case .arrow:
+                    let end = shift ? Geo.snap45(from: start, to: p) : p
+                    m.kind = inverseArrow != event.modifierFlags.contains(.option) ? .arrow(end, start) : .arrow(start, end)
                 case .line: m.kind = .line(start, shift ? Geo.snap45(from: start, to: p) : p)
                 case let .pencil(pts): m.kind = .pencil(pts + [p])
                 default: m = m.with(rect: Geo.rect(start, p, square: shift))
@@ -534,7 +595,10 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
             switch ch {
             case "z": shift ? redo() : undo()
             case "d": duplicateSelected()
-            case "c": delegate?.canvasRequestsCopy()
+            case "c": if !copySelected() { delegate?.canvasRequestsCopy() }
+            case "v": pasteObject()
+            case "p": delegate?.canvasRequestsPrint()
+            case "i": shift ? delegate?.canvasRequestsAddCapture() : delegate?.canvasRequestsAddFile()
             case "w": delegate?.canvasRequestsClose()
             case "+", "=", "-", "0", "1": delegate?.canvasRequestsZoom(ch)
             default: super.keyDown(with: event)
@@ -560,7 +624,9 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
             checkpoint(key: "nudge-\(id)")
             update(id) { $0 = $0.moved(d.0, d.1) }
         default:
-            if let t = Tool.allCases.first(where: { $0.key == ch }) { delegate?.canvasRequestsTool(t) }
+            if ch == "=" || ch == "+" { stepSize(1) }
+            else if ch == "-" { stepSize(-1) }
+            else if !ch.isEmpty, let t = Tool.allCases.first(where: { $0.key == ch }) { delegate?.canvasRequestsTool(t) }
             else { super.keyDown(with: event) }
         }
     }
