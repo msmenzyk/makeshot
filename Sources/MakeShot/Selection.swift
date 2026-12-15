@@ -6,6 +6,7 @@ struct Shot {
     let image: CGImage
     let scale: CGFloat // pixels per point, used to keep drag and pin sizes right
     var skipsBackground = false // Shift held while capturing
+    var clipboardOnly = false // Ctrl held when the selection ended: copy, no file
     var pointSize: NSSize { NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale) }
 }
 
@@ -333,6 +334,7 @@ final class OverlayView: NSView {
             if picksRect { owner?.onPick?(r); return }
             var shot = cropFrozen(r)
             shot?.skipsBackground = event.modifierFlags.contains(.shift)
+            shot?.clipboardOnly = event.modifierFlags.contains(.control)
             owner?.onFinish?(shot)
         case .window:
             guard let w = hoveredWindow else { return }
@@ -369,6 +371,19 @@ final class OverlayView: NSView {
         return frozen.cropping(to: px).map { Shot(image: $0, scale: scale) }
     }
 
+    /// Arrow keys move the cursor (and the selection corner while dragging) by 1 point, 10 with Shift.
+    private func nudge(keyCode: Int, shift: Bool) {
+        guard mode == .area, let v = ArrowNudge.delta(keyCode: keyCode, shift: shift) else { return }
+        let base = mouse ?? convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        let p = ArrowNudge.moved(base, by: v, in: bounds)
+        mouse = p
+        if start != nil { current = p }
+        // Move the real pointer too. CG wants global coordinates with a top-left origin.
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? bounds.height
+        CGWarpMouseCursorPosition(CGPoint(x: p.x + screenOrigin.x, y: primaryHeight - (p.y + screenOrigin.y)))
+        needsDisplay = true
+    }
+
     override func keyDown(with event: NSEvent) {
         switch Int(event.keyCode) {
         case 53: // Esc
@@ -376,6 +391,8 @@ final class OverlayView: NSView {
         case 49 where allowWindowMode: // Space
             start = nil; current = nil
             owner?.onModeChange?(mode == .area ? .window : .area)
+        case let code where ArrowNudge.delta(keyCode: code, shift: false) != nil:
+            nudge(keyCode: code, shift: event.modifierFlags.contains(.shift))
         default:
             super.keyDown(with: event)
         }

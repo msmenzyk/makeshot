@@ -275,7 +275,7 @@ final class Prefs: ObservableObject {
     }
 
     /// File name from the template. Tokens: %y year, %m month, %d day, %H hour, %M minute, %S second.
-    func fileName(date: Date = Date(), retina: Bool, ext: String? = nil) -> String {
+    func fileName(date: Date = Date(), retina: Bool, ext: String? = nil, app: String? = nil, title: String? = nil, counter: Int? = nil) -> String {
         var cal = Calendar(identifier: .gregorian)
         if utcTime { cal.timeZone = TimeZone(identifier: "UTC")! }
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
@@ -284,6 +284,7 @@ final class Prefs: ObservableObject {
         let tokens = ["%y": String(c.year ?? 0), "%m": two(c.month), "%d": two(c.day),
                       "%H": two(c.hour), "%M": two(c.minute), "%S": two(c.second)]
         for (k, v) in tokens { name = name.replacingOccurrences(of: k, with: v) }
+        name = NameTokens.expand(name, app: app, title: title, counter: counter ?? nameCounterStart)
         name = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
         return name + (retina && retinaSuffix ? "@2x" : "") + "." + (ext ?? imageFormat.rawValue)
     }

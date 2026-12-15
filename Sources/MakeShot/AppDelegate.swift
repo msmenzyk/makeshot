@@ -186,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     }
 
     private func run(_ action: HotKeyAction) {
+        CaptureContext.refresh()
         switch action {
         case .area: captureArea()
         case .window: captureWindow()
@@ -356,7 +357,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
         Task { @MainActor in
             do {
-                handle(Shot(image: try await Capture.screen(screen, cursor: prefs.captureCursor, hideDesktopIcons: prefs.hideDesktopIcons), scale: screen.backingScaleFactor))
+                let full = try await Capture.screen(screen, cursor: prefs.captureCursor, hideDesktopIcons: prefs.hideDesktopIcons)
+                handle(Shot(image: NotchCrop.apply(to: full, screen: screen), scale: screen.backingScaleFactor))
             } catch {
                 NSLog("MakeShot: full screen capture failed: \(error)")
                 ScreenPermission.captureFailed()
@@ -417,6 +419,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         SelectionController.start(mode: .area, allowWindowMode: false) { shot in
             guard let shot else { return }
             Task { @MainActor in
+                let codes = await OCR.qrPayloads(shot.image)
+                if !codes.isEmpty {
+                    Output.copy(text: codes.joined(separator: "\n"))
+                    let first = codes[0]
+                    if let url = OCR.qrURL(first) {
+                        Toast.show("QR code copied. Click to open \(url.host ?? "link")") { NSWorkspace.shared.open(url) }
+                    } else {
+                        Toast.show("QR code copied: \(first.prefix(40))")
+                    }
+                    return
+                }
                 guard let lines = await OCR.recognizeLines(shot.image, language: Prefs.shared.ocrLanguage) else {
                     Toast.show("Text recognition failed")
                     return
@@ -452,6 +465,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         guard let raw else { return }
         let shot = edited ? raw : ShotProcessor.process(raw)
         lastShot = shot
+        if shot.clipboardOnly {
+            Output.copy(shot)
+            Toast.show("Copied to clipboard")
+            return
+        }
         guard prefs.askName else { finish(shot, name: nil, edited: edited); return }
         NamePrompt.ask(defaultName: Output.fileName(for: shot)) { [weak self] name in self?.finish(shot, name: name, edited: edited) }
     }

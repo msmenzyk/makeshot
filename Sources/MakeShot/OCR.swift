@@ -20,6 +20,25 @@ enum OCR {
         }.value
     }
 
+    /// Payloads of the QR codes in an image, in reading order. Runs off the main thread.
+    static func qrPayloads(_ image: CGImage) async -> [String] {
+        await Task.detached(priority: .userInitiated) {
+            let request = VNDetectBarcodesRequest()
+            request.symbologies = [.qr]
+            guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return [] }
+            let found = (request.results ?? []).sorted { $0.boundingBox.maxY > $1.boundingBox.maxY }
+            return found.compactMap(\.payloadStringValue).filter { !$0.isEmpty }
+        }.value
+    }
+
+    /// The payload as a web link, or nil when it is not an http or https URL.
+    static func qrURL(_ payload: String) -> URL? {
+        let t = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: t), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              url.host?.isEmpty == false else { return nil }
+        return url
+    }
+
     /// Languages to ask Vision for, or nil to let it detect the language.
     static func languages(for pref: String) -> [String]? {
         let t = pref.trimmingCharacters(in: .whitespaces)

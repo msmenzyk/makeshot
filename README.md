@@ -23,6 +23,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 - Settings for the folder, file name, after-capture actions and shortcuts, with an import of your CleanShot X settings.
 - Optional "Ask for name after every capture" (Settings → General): a small panel asks for the file name. Enter saves it, Esc keeps the default. There is also an option to add @2x to Retina file names.
 - Settings with the same sections as CleanShot X: an After Capture table for screenshots and recordings, PNG, JPEG or HEIC, sRGB conversion, self-timer, GIF options, Annotate and Advanced tabs (clipboard mode, history length, OCR language, pinned shots) and a check for updates. The import reads the matching CleanShot X values. Not included: freeze screen off, update wallpaper when switching Spaces and WebP output (macOS cannot write WebP).
+- Capture extras (Settings → Screenshots): scrolling capture works sideways too (direction is detected, or pick one) and can scroll for you (needs Accessibility, falls back to manual). Arrow keys move the cursor in the area overlay (1 point, Shift 10). Hold Ctrl when you finish a selection to copy only. Full screen shots of fullscreen apps lose the notch strip. JPEG quality slider. File name tokens %a (app), %t (window title) and %n (counter, %n3 pads to 001, with a start number). Capture text also reads QR codes: the payload is copied and a link opens from the toast.
 - Opens at login.
 
 ## Shortcuts
