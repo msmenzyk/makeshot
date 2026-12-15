@@ -354,7 +354,7 @@ func pixel(_ img: CGImage, _ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
     #expect(pin.contentView?.layer?.cornerRadius == 0)
     #expect(pin.contentView?.layer?.borderWidth == 1)
     let titles = pin.optionsMenu().items.map(\.title)
-    for t in ["Copy", "Save as…", "Annotate", "Rounded corners", "Border", "Shadow", "Opacity", "Lock position", "Close"] {
+    for t in ["Copy", "Save", "Save as…", "Copy Text (OCR)", "Annotate", "Rounded corners", "Border", "Shadow", "Opacity", "Lock (click-through)", "Close"] {
         #expect(titles.contains(t), "missing \(t)")
     }
 }

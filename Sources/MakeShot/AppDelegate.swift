@@ -275,6 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         menu.addItem(recent)
         menu.addItem(item("Capture History…", #selector(openHistoryWindow), symbol: "square.grid.2x2"))
         menu.addItem(item("Pin Last Capture", #selector(pinLast), symbol: "pin"))
+        menu.addItem(item("Unlock Pins", #selector(unlockPins), symbol: "lock.open"))
         menu.addItem(item("Annotate Last Capture", #selector(annotateLast), symbol: "pencil.tip.crop.circle"))
         menu.addItem(item("Annotate Image…", #selector(annotateFile), symbol: "photo.badge.plus"))
         menu.addItem(item("Send Last Capture to Slack…", #selector(slackLast), symbol: "paperplane"))
@@ -572,6 +573,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     @objc private func clearHistory() { History.shared.clear() }
     @objc private func openHistoryWindow() { HistoryWindowController.show() }
+
+    @objc private func unlockPins() {
+        if PinWindow.hasLockedPins { PinWindow.unlockAll(); Toast.show("Pins unlocked") } else { Toast.show("No locked pins") }
+    }
 
     @objc private func pinLast() {
         if let s = lastShot { PinWindow.pin(s) } else { Toast.show("Nothing captured yet") }

@@ -31,6 +31,38 @@ enum ShotProcessor {
         return ctx.makeImage()
     }
 
+    /// The image turned by quarter turns (positive is clockwise). Width and height swap on odd turns.
+    nonisolated static func rotated(_ image: CGImage, quarterTurns: Int) -> CGImage? {
+        let turns = ((quarterTurns % 4) + 4) % 4
+        let w = image.width, h = image.height
+        let odd = turns % 2 == 1
+        guard let ctx = bitmap(odd ? h : w, odd ? w : h) else { return nil }
+        // Core Graphics has a bottom-left origin, so a clockwise turn is a negative angle.
+        switch turns {
+        case 1:
+            ctx.translateBy(x: 0, y: CGFloat(w))
+            ctx.rotate(by: -.pi / 2)
+        case 2:
+            ctx.translateBy(x: CGFloat(w), y: CGFloat(h))
+            ctx.rotate(by: .pi)
+        case 3:
+            ctx.translateBy(x: CGFloat(h), y: 0)
+            ctx.rotate(by: .pi / 2)
+        default: break
+        }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()
+    }
+
+    /// Mirror image, left and right swapped.
+    nonisolated static func flippedHorizontally(_ image: CGImage) -> CGImage? {
+        guard let ctx = bitmap(image.width, image.height) else { return nil }
+        ctx.translateBy(x: CGFloat(image.width), y: 0)
+        ctx.scaleBy(x: -1, y: 1)
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return ctx.makeImage()
+    }
+
     /// The image with a thin border drawn inside its edge, so the size does not change.
     nonisolated static func bordered(_ image: CGImage, thickness: Int = 1) -> CGImage? {
         guard let ctx = bitmap(image.width, image.height) else { return nil }
