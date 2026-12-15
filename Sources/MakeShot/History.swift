@@ -1,10 +1,14 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// The last captures and recordings, so they can be reopened after their card is gone.
 @MainActor
 final class History {
     static let shared = History()
-    static let limit = 15
+    /// How many captures are kept. The menu shows only the newest `menuLimit`.
+    static let limit = 200
+    static let menuLimit = 15
+    static let didChange = Notification.Name("MakeShotHistoryDidChange")
 
     struct Item: Codable, Equatable {
         let path: String
@@ -84,8 +88,19 @@ final class History {
         persist()
     }
 
+    /// Moves the files to the Trash and forgets them.
+    func trash(_ list: [Item]) {
+        for item in list {
+            do { try FileManager.default.trashItem(at: item.url, resultingItemURL: nil) }
+            catch { Toast.show("Can't delete \(item.url.lastPathComponent)") }
+        }
+        items.removeAll { item in list.contains(item) }
+        persist()
+    }
+
     private func persist() {
         UserDefaults.standard.set(try? JSONEncoder().encode(items), forKey: key)
+        NotificationCenter.default.post(name: History.didChange, object: nil)
     }
 
     /// Opens an item again in a Quick Access card.
@@ -114,5 +129,17 @@ final class History {
               let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
         let w = CGFloat(cg.width), h = CGFloat(cg.height), k = size / max(w, h)
         return NSImage(cgImage: cg, size: NSSize(width: w * k * 1, height: h * k * 1))
+    }
+}
+
+/// Which editor opens a file that Finder hands to MakeShot.
+enum OpenWith {
+    enum Kind { case image, video }
+
+    static func kind(of type: UTType?) -> Kind? {
+        guard let type else { return nil }
+        if type.conforms(to: .movie) { return .video }
+        if type.conforms(to: .image) { return .image }
+        return nil
     }
 }

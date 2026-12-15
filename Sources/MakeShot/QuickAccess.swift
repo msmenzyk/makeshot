@@ -317,6 +317,7 @@ final class CardView: NSView, NSDraggingSource {
         m.addItem(ClosureMenuItem(title: "Send to Slack…") { card.sendToSlack() })
         if !card.isVideo {
             m.addItem(ClosureMenuItem(title: "Create GitHub Issue…") { IssueWindow.show(shot: card.shot) })
+            m.addItem(ClosureMenuItem(title: "Print…") { Printing.print(card.shot) })
             m.addItem(ClosureMenuItem(title: "Pin") { card.pin() })
             m.addItem(ClosureMenuItem(title: "Annotate") { card.annotate() })
         }
