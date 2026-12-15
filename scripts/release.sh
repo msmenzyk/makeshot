@@ -21,7 +21,9 @@ fi
 swift build -c release --arch arm64 --arch x86_64
 rm -rf "$OUT"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/apple/Products/Release/MakeShot "$APP/Contents/MacOS/MakeShot"
+# Ask SwiftPM where it put the binary: the folder differs between Xcode versions.
+BIN=$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)
+cp "$BIN/MakeShot" "$APP/Contents/MacOS/MakeShot"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R Resources/Fonts "$APP/Contents/Resources/Fonts"
