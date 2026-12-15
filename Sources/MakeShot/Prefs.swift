@@ -149,6 +149,8 @@ final class Prefs: ObservableObject {
     var qaCloseAfterDrag: Bool { get { d.bool(forKey: "qaCloseAfterDrag") } set { set(newValue, "qaCloseAfterDrag") } }
     /// Leave Finder's desktop icons out of screenshots; the wallpaper stays.
     var hideDesktopIcons: Bool { get { d.bool(forKey: "hideDesktopIcons") } set { set(newValue, "hideDesktopIcons") } }
+    /// Keep the guide lines across the whole screen while dragging, not only before the drag starts.
+    var crosshairMode: Bool { get { d.bool(forKey: "crosshairMode") } set { set(newValue, "crosshairMode") } }
     var showMagnifier: Bool { get { d.bool(forKey: "showMagnifier") } set { set(newValue, "showMagnifier") } }
     /// Include the mouse cursor in screenshots (off by default, like CleanShot X).
     var captureCursor: Bool { get { d.bool(forKey: "captureCursor") } set { set(newValue, "captureCursor") } }
