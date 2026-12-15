@@ -90,6 +90,8 @@ enum ShotProcessor {
         }
         var out = Shot(image: image, scale: scale)
         out.skipsBackground = shot.skipsBackground
+        // The raw window only matches when nothing above changed the pixels.
+        if image === shot.image { out.windowRaw = shot.windowRaw }
         return out
     }
 

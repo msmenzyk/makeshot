@@ -7,6 +7,8 @@ struct Shot {
     let scale: CGFloat // pixels per point, used to keep drag and pin sizes right
     var skipsBackground = false // Shift held while capturing
     var clipboardOnly = false // Ctrl held when the selection ended: copy, no file
+    /// Window shot without wallpaper (padding kept transparent), so the editor can change the background later.
+    var windowRaw: CGImage?
     var pointSize: NSSize { NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale) }
 }
 
@@ -358,6 +360,7 @@ final class OverlayView: NSView {
                     let composed = Wallpaper.compose(window: img, scale: s, settings: WallpaperSettings.load(), transparent: transparent, screen: windowScreen)
                     var shot = Shot(image: composed, scale: s)
                     shot.skipsBackground = skip
+                    shot.windowRaw = img
                     finish?(shot)
                 } else {
                     NSLog("MakeShot: live window capture failed, using the frozen screen")

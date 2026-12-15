@@ -2,7 +2,7 @@ import AppKit
 import CoreImage
 
 enum Tool: String, CaseIterable {
-    case select, arrow, line, rect, filledRect, ellipse, pencil, text, counter, highlight, pixelate, spotlight, crop, background, image
+    case select, arrow, line, rect, filledRect, ellipse, pencil, text, counter, highlight, pixelate, spotlight, crop, resize, background, image
 
     var symbol: String {
         switch self {
@@ -19,6 +19,7 @@ enum Tool: String, CaseIterable {
         case .pixelate: "mosaic"
         case .spotlight: "flashlight.on.fill"
         case .crop: "crop"
+        case .resize: "arrow.up.left.and.arrow.down.right"
         case .background: "photo.artframe"
         case .image: "photo"
         }
@@ -39,6 +40,7 @@ enum Tool: String, CaseIterable {
         case .pixelate: "b"
         case .spotlight: "s"
         case .crop: "c"
+        case .resize: "z"
         case .background: "g"
         case .image: "" // not a drawing tool: images come from ⌘I and ⇧⌘I
         }
@@ -59,12 +61,13 @@ enum Tool: String, CaseIterable {
         case .pixelate: "Pixelate / Blur"
         case .spotlight: "Spotlight"
         case .crop: "Crop"
+        case .resize: "Resize"
         case .background: "Background"
         case .image: "Image"
         }
     }
 
-    var usesColor: Bool { ![.select, .pixelate, .spotlight, .crop, .background, .image].contains(self) }
+    var usesColor: Bool { ![.select, .pixelate, .spotlight, .crop, .resize, .background, .image].contains(self) }
     var usesSize: Bool { [.arrow, .line, .rect, .ellipse, .pencil, .text, .counter].contains(self) }
 }
 
@@ -72,10 +75,14 @@ struct MarkStyle {
     var color: NSColor = Palette.colors[0]
     var size = 1          // 0 small, 1 medium, 2 large
     var filled = false    // rectangle and ellipse
-    var textStyle = 0     // 0 outline, 1 box, 2 plain
+    var textStyle = 0     // 0 outline, 1 filled box, 2 plain, 3 rounded label, 4 frame
     var blur = false      // pixelate tool: false = pixelate, true = gaussian blur
+    var blackOut = false  // pixelate tool: solid black box (wins over blur)
     var arrow = 0         // arrow head: 0 classic, 1 open, 2 double, 3 dot, 4 curved
     var dash = 0          // line, arrow, rectangle, ellipse: 0 solid, 1 dashed, 2 dotted
+
+    /// Text styles that paint a solid box behind the text.
+    var textFillsBox: Bool { textStyle == 1 || textStyle == 3 }
 }
 
 enum Palette {
@@ -107,12 +114,21 @@ enum Palette {
         ("Paper", [hex(0xFFFFFF), hex(0xE4E4E7)]),
     ]
 
+    static let textStyles = ["Outlined", "Filled box", "Plain", "Rounded label", "Frame"]
+    static let redactStyles = ["Pixelate", "Blur", "Black Out"]
     static let arrowStyles = ["Classic", "Open", "Double ended", "Line with dot", "Curved"]
     static let dashStyles = ["Solid", "Dashed", "Dotted"]
 
     static func hex(_ v: Int) -> NSColor {
         NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
                 blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+
+    /// 0xRRGGBB of a colour in sRGB.
+    static func hexValue(of c: NSColor) -> Int {
+        guard let rgb = c.usingColorSpace(.sRGB) else { return 0 }
+        let v = { (x: CGFloat) in Int((x * 255).rounded()) }
+        return v(rgb.redComponent) << 16 | v(rgb.greenComponent) << 8 | v(rgb.blueComponent)
     }
 
     /// Black or white, whichever reads better on `c`.
@@ -211,6 +227,33 @@ struct Mark {
         }
     }
 
+    /// A copy with a new id, moved by `offset`. Counters get the next free number.
+    func duplicated(offset: CGFloat, nextCounter: Int) -> Mark {
+        var copy = moved(offset, offset)
+        copy.id = UUID()
+        if case let .counter(p, _) = copy.kind { copy.kind = .counter(p, nextCounter) }
+        return copy
+    }
+
+    /// The mark after the whole image was rotated or flipped. Text and counters stay upright.
+    func oriented(_ o: Orientation, in size: CGSize, _ s: CGFloat) -> Mark {
+        var m = self
+        func pt(_ p: CGPoint) -> CGPoint { o.point(p, in: size) }
+        switch kind {
+        case let .arrow(a, b): m.kind = .arrow(pt(a), pt(b))
+        case let .line(a, b): m.kind = .line(pt(a), pt(b))
+        case let .pencil(pts): m.kind = .pencil(pts.map(pt))
+        case let .counter(p, n): m.kind = .counter(pt(p), n)
+        case let .text(_, str):
+            let b = textRect(s)
+            let c = pt(CGPoint(x: b.midX, y: b.midY))
+            m.kind = .text(CGPoint(x: c.x - b.width / 2, y: c.y - b.height / 2), str)
+        case let .image(r, img): m.kind = .image(o.rect(r, in: size), ImageOps.oriented(img, o) ?? img)
+        default: if let r = rect { m = with(rect: o.rect(r, in: size)) }
+        }
+        return m
+    }
+
     // MARK: Text
 
     func textAttributes(_ s: CGFloat) -> [NSAttributedString.Key: Any] {
@@ -220,7 +263,7 @@ struct Mark {
             a[.foregroundColor] = style.color
             a[.strokeColor] = Palette.contrast(on: style.color) == .white ? NSColor.white : NSColor.black
             a[.strokeWidth] = -3.0
-        case 1:
+        case 1, 3:
             a[.foregroundColor] = Palette.contrast(on: style.color)
         default:
             a[.foregroundColor] = style.color
@@ -228,7 +271,18 @@ struct Mark {
         return a
     }
 
-    func textPadding(_ s: CGFloat) -> CGFloat { style.textStyle == 1 ? fontSize(s) * 0.35 : 0 }
+    func textPadding(_ s: CGFloat) -> CGFloat {
+        switch style.textStyle {
+        case 1, 4: fontSize(s) * 0.35
+        case 3: fontSize(s) * 0.45
+        default: 0
+        }
+    }
+
+    /// Corner radius of the box behind the text. The rounded label is a pill.
+    func textCorner(_ rect: CGRect, _ s: CGFloat) -> CGFloat {
+        style.textStyle == 3 ? rect.height / 2 : textPadding(s) * 0.8
+    }
 
     func textRect(_ s: CGFloat) -> CGRect {
         guard case let .text(p, str) = kind else { return .zero }
@@ -323,6 +377,11 @@ struct Mark {
 }
 
 enum Geo {
+    /// Shift while moving: keep only the larger of the two offsets.
+    static func lockAxis(_ dx: CGFloat, _ dy: CGFloat) -> (CGFloat, CGFloat) {
+        abs(dx) > abs(dy) ? (dx, 0) : (0, dy)
+    }
+
     static func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
         let dx = b.x - a.x, dy = b.y - a.y
         let len2 = dx * dx + dy * dy
@@ -378,6 +437,13 @@ struct Background {
     var padding: CGFloat = 56 // points
     var radius: CGFloat = 10  // points
     var shadow = true
+    /// Own gradient stops (0xRRGGBB). When set, they replace the preset.
+    var custom: [Int]?
+
+    var stops: [NSColor] {
+        if let custom, custom.count >= 2 { return custom.map(Palette.hex) }
+        return Palette.backgrounds[min(max(preset, 0), Palette.backgrounds.count - 1)].colors
+    }
 }
 
 /// Everything the user can undo.
@@ -385,6 +451,22 @@ struct DocState {
     var marks: [Mark] = []
     var crop: CGRect?
     var bg = Background()
+    /// Base image after a rotate, flip or window background change. Nil means the picture the editor was opened with.
+    var base: CGImage?
+    /// True once the image was rotated or flipped.
+    var transformed = false
+    /// Window screenshot background chosen in the editor. Nil means as captured.
+    var windowBackground: WindowBackground?
+    /// Resize tool: exact output size in pixels. Nil means no resize.
+    var outputSize: CGSize?
+
+    /// Rotates or flips marks and crop. The caller supplies the new base image.
+    mutating func orient(_ o: Orientation, from size: CGSize, scale s: CGFloat) {
+        marks = marks.map { $0.oriented(o, in: size, s) }
+        crop = crop.map { o.rect($0, in: size) }
+        transformed = true
+        outputSize = nil
+    }
 }
 
 /// Maps image pixels to document pixels. The document is the visible part of the image plus the background padding.
@@ -420,12 +502,13 @@ enum Renderer {
     private static let ci = CIContext()
     private static var cache: [String: CGImage] = [:]
 
-    static func render(_ image: CGImage, state: DocState, layout: DocLayout, scale s: CGFloat, in ctx: CGContext, hide: UUID? = nil) {
+    static func render(_ original: CGImage, state: DocState, layout: DocLayout, scale s: CGFloat, in ctx: CGContext, hide: UUID? = nil) {
+        let image = state.base ?? original
         let imageRect = layout.imageRect
         let radius = layout.pad > 0 ? state.bg.radius * s : 0
 
         if layout.pad > 0 {
-            let stops = Palette.backgrounds[state.bg.preset].colors.map(\.cgColor) as CFArray
+            let stops = state.bg.stops.map(\.cgColor) as CFArray
             if let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: stops, locations: nil) {
                 ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: layout.size.width, y: layout.size.height),
                                        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
@@ -541,6 +624,9 @@ enum Renderer {
             ctx.setBlendMode(.multiply)
             ctx.setFillColor(m.style.color.withAlphaComponent(0.45).cgColor)
             ctx.fill(r)
+        case let .pixelate(r) where m.style.blackOut:
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+            ctx.fill(r)
         case let .pixelate(r):
             guard let img = obscured(image, rect: r, blur: m.style.blur, s: s) else { return }
             ctx.interpolationQuality = m.style.blur ? .high : .none
@@ -553,10 +639,17 @@ enum Renderer {
         case let .text(p, str):
             let rect = m.textRect(s)
             let pad = m.textPadding(s)
-            if m.style.textStyle == 1 {
+            let corner = m.textCorner(rect, s)
+            if m.style.textFillsBox {
                 shadow(ctx, s)
-                ctx.addPath(CGPath(roundedRect: rect, cornerWidth: pad * 0.8, cornerHeight: pad * 0.8, transform: nil))
+                ctx.addPath(CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil))
                 ctx.fillPath()
+                ctx.setShadow(offset: .zero, blur: 0, color: nil)
+            } else if m.style.textStyle == 4 {
+                shadow(ctx, s)
+                ctx.setLineWidth(max(2 * s, lw * 0.5))
+                ctx.addPath(CGPath(roundedRect: rect.insetBy(dx: lw * 0.25, dy: lw * 0.25), cornerWidth: corner, cornerHeight: corner, transform: nil))
+                ctx.strokePath()
                 ctx.setShadow(offset: .zero, blur: 0, color: nil)
             }
             NSGraphicsContext.saveGraphicsState()
@@ -661,7 +754,8 @@ enum Renderer {
         return result
     }
 
-    static func export(_ image: CGImage, state: DocState, scale s: CGFloat, autoExpand: Bool = false) -> CGImage? {
+    static func export(_ original: CGImage, state: DocState, scale s: CGFloat, autoExpand: Bool = false) -> CGImage? {
+        let image = state.base ?? original
         let layout = DocLayout(imageSize: CGSize(width: image.width, height: image.height), state: state, scale: s,
                                editingCrop: false, autoExpand: autoExpand)
         let w = Int(layout.size.width.rounded()), h = Int(layout.size.height.rounded())
@@ -671,6 +765,10 @@ enum Renderer {
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: 1, y: -1)
         render(image, state: state, layout: layout, scale: s, in: ctx)
-        return ctx.makeImage()
+        guard let out = ctx.makeImage() else { return nil }
+        if let size = state.outputSize, size.width >= 1, size.height >= 1 {
+            return ImageOps.resized(out, width: Int(size.width), height: Int(size.height)) ?? out
+        }
+        return out
     }
 }

@@ -268,7 +268,7 @@ final class QuickCard: NSPanel {
 
     func annotate() {
         if isVideo, let file { VideoEditorController.open(file); return }
-        Annotator.open(shot) { [weak self] edited in
+        Annotator.open(shot, file: file) { [weak self] edited in
             guard let self else { return }
             self.shot = edited
             // Keep the saved file and the clipboard in step with the edited image.
