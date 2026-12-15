@@ -336,6 +336,15 @@ private struct RecordingTab: View {
                     // Ask now, so the permission prompt does not appear in the middle of a recording.
                     if $0 { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
                 }))
+                Toggle("Record audio in mono", isOn: Binding(get: { p.recordMono }, set: { p.recordMono = $0 }))
+                if p.recordSystemAudio && p.recordMicrophone {
+                    Toggle("Keep the microphone and the Mac's sound as separate tracks", isOn: Binding(get: { p.recordSeparateTracks }, set: { p.recordSeparateTracks = $0 }))
+                }
+                Toggle("Show the camera in a bubble", isOn: Binding(get: { p.recordCamera }, set: {
+                    p.recordCamera = $0
+                    if $0 { AVCaptureDevice.requestAccess(for: .video) { _ in } }
+                }))
+                Toggle("Dim the screen around the area", isOn: Binding(get: { p.recordDim }, set: { p.recordDim = $0 }))
                 Toggle("Highlight the cursor and clicks", isOn: Binding(get: { p.recordHighlightClicks }, set: { p.recordHighlightClicks = $0 }))
                 Toggle("Show pressed keys", isOn: Binding(get: { p.recordShowKeystrokes }, set: {
                     p.recordShowKeystrokes = $0
@@ -348,6 +357,9 @@ private struct RecordingTab: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("Record at Retina resolution", isOn: Binding(get: { p.recordFullResolution }, set: { p.recordFullResolution = $0 }))
+                Picker("Max resolution", selection: Binding(get: { p.recordMaxResolution }, set: { p.recordMaxResolution = $0 })) {
+                    ForEach(RecordingSize.Limit.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
                 Picker("Countdown", selection: Binding(get: { p.recordCountdown }, set: { p.recordCountdown = $0 })) {
                     Text("Off").tag(0)
                     Text("3 seconds").tag(3)
