@@ -116,7 +116,7 @@ final class Prefs: ObservableObject {
         d.register(defaults: [
             "afterQuickAccess": true, "afterCopy": true, "afterSave": true,
             "playSounds": true, "format": "png", "nameTemplate": "MakeShot %y-%m-%d at %H.%M.%S",
-            "utcTime": false, "retinaSuffix": false, "windowShadow": true,
+            "utcTime": false, "retinaSuffix": false, "windowShadow": false,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
             "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": false, "recordFullResolution": false, "recordFPS": 60,
         ])
