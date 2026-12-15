@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         Focus.watchWindows()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.image = AppDelegate.menuBarGlyph()
+        AppExtras.statusItem = statusItem
 
         // First launch: take over the CleanShot X setup (folder, file name, actions), but keep our own shortcuts.
         if !UserDefaults.standard.bool(forKey: "didFirstLaunch") {
@@ -54,7 +55,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         prefs.onChange = { [weak self] in
             self?.applyShortcuts()
             AgentServer.shared.update(enabled: Prefs.shared.agentAccess)
+            AppExtras.apply()
         }
+        AppExtras.apply()
+        AppExtras.checkForUpdatesIfDue()
         RecordingController.shared.onStateChange = { [weak self] on in self?.recordingChanged(on) }
         applyShortcuts()
         if !ScreenPermission.granted { ScreenPermission.ask() }
@@ -213,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             Toast.show("Saved")
         }
         case .annotateArea: captureAreaOnly { [weak self] shot in
-            Annotator.open(shot) { edited in self?.handle(edited) }
+            Annotator.open(shot) { edited in self?.handle(edited, edited: true) }
         }
         case .pinArea: captureAreaOnly { PinWindow.pin($0) }
         }
@@ -292,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     /// While recording, the menu bar item becomes a red stop button with the elapsed time.
     private func recordingChanged(_ on: Bool) {
+        AppExtras.apply(recording: on)
         guard let button = statusItem.button else { return }
         recordTimer?.invalidate()
         recordTimer = nil
@@ -374,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             SelectionController.lastArea = (Capture.displayID(of: screen), rect)
             let f = screen.frame
             let global = NSRect(x: f.minX + rect.minX, y: f.minY + f.height - rect.maxY, width: rect.width, height: rect.height)
-            Countdown.run(seconds: 5, centeredIn: global) {
+            Countdown.run(seconds: self.prefs.selfTimerSeconds, centeredIn: global) {
                 self.captureArea(display: Capture.displayID(of: screen), rect: rect)
             }
         }
@@ -412,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         SelectionController.start(mode: .area, allowWindowMode: false) { shot in
             guard let shot else { return }
             Task { @MainActor in
-                guard let lines = await OCR.recognizeLines(shot.image) else {
+                guard let lines = await OCR.recognizeLines(shot.image, language: Prefs.shared.ocrLanguage) else {
                     Toast.show("Text recognition failed")
                     return
                 }
@@ -442,15 +447,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         }
     }
 
-    private func handle(_ raw: Shot?) {
+    /// `edited` is true for a shot that comes back from the editor: no output processing, no editor or pin again.
+    private func handle(_ raw: Shot?, edited: Bool = false) {
         guard let raw else { return }
-        let shot = ShotProcessor.process(raw)
+        let shot = edited ? raw : ShotProcessor.process(raw)
         lastShot = shot
-        guard prefs.askName else { finish(shot, name: nil); return }
-        NamePrompt.ask(defaultName: Output.fileName(for: shot)) { [weak self] name in self?.finish(shot, name: name) }
+        guard prefs.askName else { finish(shot, name: nil, edited: edited); return }
+        NamePrompt.ask(defaultName: Output.fileName(for: shot)) { [weak self] name in self?.finish(shot, name: name, edited: edited) }
     }
 
-    private func finish(_ shot: Shot, name: String?) {
+    private func finish(_ shot: Shot, name: String?, edited: Bool) {
         let url = name.map { Output.uniqueURL(Output.folder.appendingPathComponent($0)) }
         let file = prefs.afterSave ? Output.save(shot, to: url) : nil
         // With saving off, a file is written only when the user keeps history (Settings → General).
@@ -460,11 +466,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
                   let kept = Output.save(shot, to: url) {
             History.shared.add(kept, video: false)
         }
-        if prefs.afterCopy { Output.copy(shot) }
-        if prefs.playSounds { NSSound(named: "Grab")?.play() }
+        if prefs.afterCopy { Output.copy(shot, file: file, mode: prefs.copyMode) }
+        if prefs.playSounds { prefs.shutterSound.soundName.flatMap { NSSound(named: $0) }?.play() }
+        if !edited && prefs.afterPin { PinWindow.pin(shot) }
+        if !edited && prefs.afterAnnotate { annotateLast() }
         if prefs.afterQuickAccess {
             QuickAccess.shared.show(shot, file: file)
-        } else if !prefs.afterCopy && !prefs.afterSave {
+        } else if !prefs.afterCopy && !prefs.afterSave && !prefs.afterPin && !prefs.afterAnnotate {
             Toast.show("Captured, but every after-capture action is off")
         }
     }
@@ -565,7 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     @objc private func annotateLast() {
         guard let s = lastShot else { return }
         Annotator.open(s) { [weak self] edited in
-            self?.handle(edited)
+            self?.handle(edited, edited: true)
         }
     }
 

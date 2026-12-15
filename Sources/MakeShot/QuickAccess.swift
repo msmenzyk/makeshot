@@ -27,7 +27,7 @@ final class QuickAccess {
         card.orderFrontRegardless()
         let seconds = Prefs.shared.qaAutoClose
         if seconds > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak card] in card?.onClose?() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak card] in card?.autoClose() }
         }
     }
 
@@ -109,6 +109,14 @@ final class QuickCard: NSPanel {
         return file
     }
 
+    /// Timer ended: with "Save and close" a card that is not saved yet is written to the folder first.
+    func autoClose() {
+        if Prefs.shared.qaAutoCloseAction == .saveAndClose, !isVideo, file == nil {
+            if let saved = Output.save(shot) { file = saved; Toast.show("Saved \(saved.lastPathComponent)") }
+        }
+        onClose?()
+    }
+
     func copy() {
         if isVideo, let file {
             // Apps like Slack and Finder take the file itself from the clipboard.
@@ -116,7 +124,7 @@ final class QuickCard: NSPanel {
             NSPasteboard.general.writeObjects([file as NSURL])
             Toast.show("Copied video file")
         } else {
-            Output.copy(shot)
+            Output.copy(shot, file: file, mode: Prefs.shared.copyMode)
             Toast.show("Copied")
         }
         onClose?()
@@ -136,7 +144,7 @@ final class QuickCard: NSPanel {
             return
         }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png, .jpeg]
+        panel.allowedContentTypes = [.png, .jpeg, .heic]
         panel.nameFieldStringValue = file?.lastPathComponent ?? Output.fileName(for: shot)
         panel.directoryURL = Output.folder
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -173,7 +181,7 @@ final class QuickCard: NSPanel {
         Toast.show("Making GIF…")
         let poster = shot
         Task { @MainActor in
-            if let gif = await VideoTools.gif(from: file) {
+            if let gif = await VideoTools.gif(from: file, settings: Prefs.shared.gifSettings) {
                 if Prefs.shared.keepHistory { History.shared.add(gif, video: true) }
                 QuickAccess.shared.show(poster, file: gif, video: true)
                 Toast.show("GIF ready")

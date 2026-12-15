@@ -38,9 +38,19 @@ final class RecordingController: ObservableObject {
 
     func pickAndStart() {
         guard !isRecording else { return }
+        // Remembered area: reuse it, unless ⌥ is held to pick a new one.
+        if Prefs.shared.recRememberSelection, !NSEvent.modifierFlags.contains(.option), let last = Prefs.shared.rememberedArea,
+           let screen = NSScreen.screens.first(where: { Capture.displayID(of: $0) == last.display }),
+           let rect = last.clamped(to: screen.frame.size) {
+            area = (screen, rect)
+            showFrame(screen: screen, rect: rect)
+            showConfirm(screen: screen, rect: rect)
+            return
+        }
         SelectionController.pickRect { [weak self] result in
             guard let self, let (screen, rect) = result, rect.width >= 8, rect.height >= 8 else { return }
             self.area = (screen, rect)
+            Prefs.shared.rememberedArea = RememberedArea(display: Capture.displayID(of: screen), rect: rect)
             // The mask shows what will be recorded; nothing starts until the user confirms.
             self.showFrame(screen: screen, rect: rect)
             self.showConfirm(screen: screen, rect: rect)
@@ -102,8 +112,8 @@ final class RecordingController: ObservableObject {
     private func start() {
         guard let (screen, rect) = area else { return }
         let prefs = Prefs.shared
-        let url = Output.uniqueURL(Output.folder.appendingPathComponent(prefs.fileName(retina: false, ext: "mp4")))
-        try? FileManager.default.createDirectory(at: Output.folder, withIntermediateDirectories: true)
+        let url = prefs.recordingURL()
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let rec = Recorder(url: url)
         recorder = rec
         if frameWindow == nil { showFrame(screen: screen, rect: rect) }
@@ -116,7 +126,7 @@ final class RecordingController: ObservableObject {
         var include: [CGWindowID] = []
         if prefs.recordHighlightClicks || prefs.recordShowKeystrokes {
             let o = RecordingOverlay(screen: screen, clicks: prefs.recordHighlightClicks, keystrokes: prefs.recordShowKeystrokes,
-                                     allKeys: prefs.recordShowAllKeys)
+                                     allKeys: prefs.recordShowAllKeys, look: prefs.overlayLook)
             o.start()
             overlay = o
             include = [o.windowID]
@@ -140,7 +150,8 @@ final class RecordingController: ObservableObject {
             self.runningSince = Date()
             self.isPaused = false
             self.startClock()
-            self.showBar(screen: screen, rect: rect)
+            // Without the bar, stop with the shortcut or the red button in the menu bar.
+            if prefs.recShowControls { self.showBar(screen: screen, rect: rect) }
             self.onStateChange?(true)
             if prefs.playSounds { NSSound(named: "Tink")?.play() }
         }
@@ -154,9 +165,17 @@ final class RecordingController: ObservableObject {
                 Toast.show("Mixing audio…")
                 if !(await VideoTools.mixAudioTracks(url)) { Toast.show("Audio mixing failed, the file keeps two audio tracks") }
             }
-            if Prefs.shared.keepHistory { History.shared.add(url, video: true) }
-            if Prefs.shared.afterVideoEditor { VideoEditorController.open(url) }
-            if let poster = await VideoTools.thumbnail(url) {
+            let prefs = Prefs.shared
+            if prefs.keepHistory { History.shared.add(url, video: true) }
+            if prefs.recCopy {
+                // Apps like Slack and Finder take the file itself from the clipboard.
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([url as NSURL])
+            }
+            if prefs.recOpenEditor { VideoEditorController.open(url) }
+            if !prefs.recQuickAccess {
+                Toast.show(prefs.recSave ? "Saved \(url.lastPathComponent)" : "Recording finished")
+            } else if let poster = await VideoTools.thumbnail(url) {
                 QuickAccess.shared.showVideo(url, poster: Shot(image: poster, scale: 2))
             } else {
                 Toast.show("Saved \(url.lastPathComponent)")

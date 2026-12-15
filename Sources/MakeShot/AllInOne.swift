@@ -12,7 +12,10 @@ enum AllInOne {
     static func toggle(run: @escaping (HotKeyAction) -> Void) {
         if panel != nil { close(); return }
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
-        let view = AllInOneBar(actions: actions) { action in
+        let remember = Prefs.shared.allInOneRemember
+        let last = remember ? HotKeyAction(rawValue: Prefs.shared.allInOneLast).flatMap { actions.contains($0) ? $0 : nil } : nil
+        let view = AllInOneBar(actions: actions, last: last) { action in
+            if remember { Prefs.shared.allInOneLast = action.rawValue }
             close()
             // Let the bar disappear before a capture freezes the screen.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { run(action) }
@@ -31,6 +34,13 @@ enum AllInOne {
         p.contentView = host
         p.onKey = { event in
             if event.keyCode == 53 { close(); return true } // Esc
+            // Return repeats the last choice when the bar remembers it.
+            if event.keyCode == 36 || event.keyCode == 76, let last {
+                Prefs.shared.allInOneLast = last.rawValue
+                close()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { run(last) }
+                return true
+            }
             if let n = Int(event.charactersIgnoringModifiers ?? ""), (1...actions.count).contains(n) {
                 let a = actions[n - 1]
                 close()
@@ -69,6 +79,7 @@ final class KeyPanel: NSPanel {
 
 struct AllInOneBar: View {
     let actions: [HotKeyAction]
+    var last: HotKeyAction?
     let pick: (HotKeyAction) -> Void
 
     private func short(_ a: HotKeyAction) -> String {
@@ -91,7 +102,7 @@ struct AllInOneBar: View {
         HStack(spacing: 4) {
             ForEach(Array(actions.enumerated()), id: \.offset) { i, a in
                 if a == .record { Divider().frame(height: 44).overlay(Color.white.opacity(0.15)) }
-                BarButton(number: i + 1, title: short(a), symbol: a.symbol, accent: a == .record) { pick(a) }
+                BarButton(number: i + 1, title: short(a), symbol: a.symbol, accent: a == .record, remembered: a == last) { pick(a) }
             }
         }
         .padding(8)
@@ -106,6 +117,7 @@ private struct BarButton: View {
     let title: String
     let symbol: String
     var accent = false
+    var remembered = false
     let action: () -> Void
     @State private var hover = false
 
@@ -119,6 +131,7 @@ private struct BarButton: View {
             }
             .frame(width: 70, height: 72)
             .background(hover ? Color.white.opacity(0.08) : .clear)
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(remembered ? Brand.pool : .clear, lineWidth: 1.5))
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }

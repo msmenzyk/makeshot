@@ -3,16 +3,34 @@ import Vision
 
 enum OCR {
     /// Recognised lines, top to bottom, or nil when Vision fails. Runs off the main thread.
-    static func recognizeLines(_ image: CGImage) async -> [String]? {
+    /// `language` is "auto" (Vision picks the language) or a code such as "pl-PL" or "en-US".
+    static func recognizeLines(_ image: CGImage, language: String = "auto") async -> [String]? {
         await Task.detached(priority: .userInitiated) {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
-            request.recognitionLanguages = ["pl-PL", "en-US"]
+            if let languages = languages(for: language) {
+                request.recognitionLanguages = languages
+            } else {
+                request.automaticallyDetectsLanguage = true
+            }
             // perform is synchronous; try? reports a failed request as nil instead of a broad catch.
             guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return nil }
             return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         }.value
+    }
+
+    /// Languages to ask Vision for, or nil to let it detect the language.
+    static func languages(for pref: String) -> [String]? {
+        let t = pref.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty || t == "auto" ? nil : [t]
+    }
+
+    /// Language codes this macOS can recognise, for the Settings picker.
+    static var supportedLanguages: [String] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        return (try? request.supportedRecognitionLanguages()) ?? ["en-US"]
     }
 
     /// Joins recognised lines. Without line breaks, words split with a hyphen at a line end are joined again.

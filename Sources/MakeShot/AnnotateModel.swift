@@ -487,6 +487,8 @@ enum Renderer {
     }
 
     private static func shadow(_ ctx: CGContext, _ s: CGFloat) {
+        // Settings → Annotate: "Draw shadow on objects". Read here because the renderer is static.
+        guard UserDefaults.standard.object(forKey: "annotateShadow") as? Bool ?? true else { return }
         ctx.setShadow(offset: CGSize(width: 0, height: -1 * s), blur: 4 * s, color: CGColor(gray: 0, alpha: 0.35))
     }
 
@@ -524,7 +526,7 @@ enum Renderer {
             guard let first = pts.first else { return }
             shadow(ctx, s)
             ctx.move(to: first)
-            if pts.count < 3 {
+            if pts.count < 3 || !(UserDefaults.standard.object(forKey: "annotateSmooth") as? Bool ?? true) {
                 pts.dropFirst().forEach { ctx.addLine(to: $0) }
             } else {
                 // Quadratic curves through the mid points give a smooth line from jittery mouse input.
