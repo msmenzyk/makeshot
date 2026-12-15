@@ -192,7 +192,7 @@ struct AnnotateTab: View {
             Toggle("Remember if the background tool was open", isOn: bind(p, \.annotateRememberBackground))
             Toggle("Show Dock icon", isOn: bind(p, \.showDockIcon))
         }
-        .formStyle(.grouped)
+        .mtlPane()
     }
 }
 
@@ -246,7 +246,7 @@ struct AdvancedTab: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .mtlPane()
         .task { languages = OCR.supportedLanguages }
     }
 
@@ -280,7 +280,7 @@ struct AboutTab: View {
                 Button("About MakeShot") { About.show() }
             }
         }
-        .formStyle(.grouped)
+        .mtlPane()
     }
 
     private func check() async {
