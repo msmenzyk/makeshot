@@ -292,3 +292,63 @@ import Testing
     c.orient(.flipH)
     #expect(!c.canChangeWindowBackground)
 }
+
+// MARK: Safety
+
+@MainActor @Test func hostileProjectJSONIsClamped() throws {
+    let project = Project(base: makeImage(20, 20, .white), scale: 1, windowRaw: nil, state: DocState())
+    var j = ProjectStore.json(for: project)
+    var bad = ProjectJSON.MarkJSON(id: UUID().uuidString, kind: "rect",
+                                   style: ProjectJSON.Style(color: .init(r: 0, g: 0, b: 0, a: 1), size: 99, textStyle: 99, arrow: -4, dash: 99, filled: false, blur: false, blackOut: false))
+    bad.rect = .init(CGRect(x: 0, y: 0, width: Double.infinity, height: 5))
+    var badPoint = bad
+    badPoint.id = UUID().uuidString; badPoint.kind = "line"; badPoint.rect = nil
+    badPoint.points = [.init(CGPoint(x: 1, y: 1)), .init(CGPoint(x: Double.nan, y: 2))]
+    var good = bad
+    good.id = UUID().uuidString; good.rect = .init(CGRect(x: 1, y: 1, width: 5, height: 5))
+    j.marks = [bad, badPoint, good]
+    j.crop = .init(CGRect(x: 0, y: 0, width: Double.nan, height: 5))
+    j.bg.padding = 1e9; j.bg.radius = -50
+    j.outputSize = [1e12, -3]
+    let st = ProjectStore.state(from: j, images: [:], current: nil)
+    #expect(st.marks.count == 1)
+    #expect(st.marks[0].style.size == 2 && st.marks[0].style.textStyle == Palette.textStyles.count - 1 && st.marks[0].style.arrow == 0)
+    #expect(st.crop == nil)
+    #expect(st.bg.padding == 160 && st.bg.radius == 0)
+    #expect(st.outputSize == CGSize(width: CGFloat(ResizeMath.limit), height: 1))
+    j.outputSize = [Double.nan, 5]
+    #expect(ProjectStore.state(from: j, images: [:], current: nil).outputSize == nil)
+
+    // A bad scale rejects the whole file.
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("makeshot-test-\(UUID().uuidString).makeshot")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    #expect(ProjectStore.save(project, to: dir))
+    #expect(ProjectStore.load(dir) != nil)
+    j.scale = Double.infinity
+    let data = Data(#"{"version":1,"scale":1e999}"#.utf8)
+    #expect(FileManager.default.createFile(atPath: dir.appendingPathComponent("project.json").path, contents: data))
+    #expect(ProjectStore.load(dir) == nil)
+}
+
+@MainActor @Test func redactionKeepsNoSidecar() {
+    var st = DocState()
+    #expect(!ProjectStore.hidesContent(st))
+    st.marks = [Mark(kind: .rect(CGRect(x: 0, y: 0, width: 5, height: 5)), style: MarkStyle())]
+    #expect(!ProjectStore.hidesContent(st))
+    var black = MarkStyle(); black.color = .black; black.filled = true
+    #expect(ProjectStore.hidesContent(DocState(marks: [Mark(kind: .rect(CGRect(x: 0, y: 0, width: 5, height: 5)), style: black)])))
+    var bo = MarkStyle(); bo.blackOut = true
+    #expect(ProjectStore.hidesContent(DocState(marks: [Mark(kind: .pixelate(CGRect(x: 0, y: 0, width: 5, height: 5)), style: bo)])))
+
+    // A stored sidecar is removed, and clearing deletes the rest.
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("makeshot-test-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let p = Project(base: makeImage(10, 10, .white), scale: 1, windowRaw: nil, state: st)
+    let file = dir.appendingPathComponent("a.png"), other = dir.appendingPathComponent("b.png")
+    ProjectStore.saveSidecar(p, for: file, in: dir)
+    ProjectStore.saveSidecar(p, for: other, in: dir)
+    #expect(FileManager.default.fileExists(atPath: ProjectStore.sidecar(for: file, in: dir).path))
+    ProjectStore.removeSidecar(for: file, in: dir)
+    #expect(!FileManager.default.fileExists(atPath: ProjectStore.sidecar(for: file, in: dir).path))
+    #expect(ProjectStore.clearSidecars(in: dir) == 1)
+}

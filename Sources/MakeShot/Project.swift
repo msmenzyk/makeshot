@@ -116,14 +116,16 @@ enum ProjectStore {
             var style = MarkStyle()
             style.color = NSColor(srgbRed: m.style.color.r, green: m.style.color.g, blue: m.style.color.b, alpha: m.style.color.a)
             style.size = min(max(m.style.size, 0), 2)
-            style.textStyle = m.style.textStyle
-            style.arrow = m.style.arrow
-            style.dash = m.style.dash
+            style.textStyle = min(max(m.style.textStyle, 0), Palette.textStyles.count - 1)
+            style.arrow = min(max(m.style.arrow, 0), Palette.arrowStyles.count - 1)
+            style.dash = min(max(m.style.dash, 0), Palette.dashStyles.count - 1)
             style.filled = m.style.filled
             style.blur = m.style.blur
             style.blackOut = m.style.blackOut
             let pts = m.points.map(\.cg)
             let r = m.rect?.cg ?? .zero
+            // A damaged or hostile file must not put NaN or infinity into the geometry.
+            guard pts.allSatisfy({ $0.x.isFinite && $0.y.isFinite }), finite(r) else { continue }
             let kind: Mark.Kind
             switch tool {
             case .arrow where pts.count == 2: kind = .arrow(pts[0], pts[1])
@@ -143,14 +145,37 @@ enum ProjectStore {
             }
             st.marks.append(Mark(id: id, kind: kind, style: style))
         }
-        st.crop = j.crop?.cg
+        if let c = j.crop?.cg, finite(c), c.width >= 1, c.height >= 1 { st.crop = c }
+        // Same ranges as the sliders in the Background tool.
+        let padding = j.bg.padding.isFinite ? min(max(j.bg.padding, 0), 160) : 56
+        let radius = j.bg.radius.isFinite ? min(max(j.bg.radius, 0), 32) : 10
+        let custom = j.bg.custom.flatMap { $0.count >= 2 && $0.allSatisfy { (0...0xFFFFFF).contains($0) } ? $0 : nil }
         st.bg = Background(enabled: j.bg.enabled, preset: min(max(j.bg.preset, 0), Palette.backgrounds.count - 1),
-                           padding: CGFloat(j.bg.padding), radius: CGFloat(j.bg.radius), shadow: j.bg.shadow, custom: j.bg.custom)
+                           padding: CGFloat(padding), radius: CGFloat(radius), shadow: j.bg.shadow, custom: custom)
         st.base = current
         st.transformed = j.transformed
         st.windowBackground = j.windowBackground.flatMap(WindowBackground.init)
-        if let o = j.outputSize, o.count == 2 { st.outputSize = CGSize(width: o[0], height: o[1]) }
+        if let o = j.outputSize, o.count == 2, o.allSatisfy(\.isFinite) {
+            let limit = Double(ResizeMath.limit)
+            st.outputSize = CGSize(width: min(max(o[0].rounded(), 1), limit), height: min(max(o[1].rounded(), 1), limit))
+        }
         return st
+    }
+
+    private static func finite(_ r: CGRect) -> Bool {
+        [r.minX, r.minY, r.width, r.height].allSatisfy(\.isFinite)
+    }
+
+    /// True when the edit hides something with pixelate, blur, Black Out or a solid black box.
+    /// The original pixels under such a mark must not be stored.
+    static func hidesContent(_ state: DocState) -> Bool {
+        state.marks.contains { m in
+            switch m.kind {
+            case .pixelate: true
+            case .rect: m.style.filled && Palette.hexValue(of: m.style.color) == 0
+            default: false
+            }
+        }
     }
 
     // MARK: Files
@@ -201,6 +226,7 @@ enum ProjectStore {
     static func load(_ url: URL) -> Project? {
         guard let data = try? Data(contentsOf: url.appendingPathComponent("project.json")),
               let j = try? JSONDecoder().decode(ProjectJSON.self, from: data), j.version <= 1,
+              j.scale.isFinite, j.scale >= 1, j.scale <= 8,
               let base = readImage(url.appendingPathComponent("base.png")) else { return nil }
         var images: [String: CGImage] = [:]
         let dir = url.appendingPathComponent("images")
@@ -240,6 +266,19 @@ enum ProjectStore {
         guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return }
         save(p, to: sidecar(for: file, in: dir))
         prune(keep: keep, in: dir)
+    }
+
+    static func removeSidecar(for file: URL, in dir: URL = folder) {
+        try? FileManager.default.removeItem(at: sidecar(for: file, in: dir))
+    }
+
+    /// Deletes every stored sidecar project. Returns how many were removed.
+    @discardableResult
+    static func clearSidecars(in dir: URL = folder) -> Int {
+        let fm = FileManager.default
+        let items = ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == ext }
+        for u in items { try? fm.removeItem(at: u) }
+        return items.count
     }
 
     /// Keeps the newest `keep` sidecar projects so the folder does not grow for ever.

@@ -267,7 +267,11 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         let fh = ClosureMenuItem(title: "Flip Horizontal") { [weak self] in self?.canvas.orient(.flipH) }
         let fv = ClosureMenuItem(title: "Flip Vertical") { [weak self] in self?.canvas.orient(.flipV) }
         let save = ClosureMenuItem(title: "Save Project…  ⌘S") { [weak self] in self?.canvasRequestsSaveProject() }
-        for i in [rot, rotL, fh, fv, .separator(), save] { m.addItem(i) }
+        let clear = ClosureMenuItem(title: "Clear Saved Projects") {
+            let n = ProjectStore.clearSidecars()
+            Toast.show(n == 0 ? "No saved projects" : "Cleared \(n) saved project\(n == 1 ? "" : "s")")
+        }
+        for i in [rot, rotL, fh, fv, .separator(), save, clear] { m.addItem(i) }
         return b
     }
 
@@ -398,6 +402,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [ProjectStore.type]
+        panel.message = "A project keeps the original pixels, including anything you blurred or covered."
         panel.nameFieldStringValue = (Output.fileName(for: r) as NSString).deletingPathExtension + "." + ProjectStore.ext
         panel.directoryURL = Output.folder
         panel.beginSheetModal(for: window) { [weak self] resp in
@@ -419,7 +424,12 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         if let url = projectURL {
             ProjectStore.save(project(result: r), to: url)
         } else if let file, canvas.isDirty {
-            ProjectStore.saveSidecar(project(result: r), for: file)
+            // Blurred or covered content must not survive in a stored project.
+            if ProjectStore.hidesContent(canvas.state) {
+                ProjectStore.removeSidecar(for: file)
+            } else {
+                ProjectStore.saveSidecar(project(result: r), for: file)
+            }
         }
         onDone(r)
         finishing = true
