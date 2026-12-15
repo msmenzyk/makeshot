@@ -422,7 +422,6 @@ final class CardView: NSView, NSDraggingSource {
         m.addItem(.separator())
         m.addItem(ClosureMenuItem(title: "Show in Finder") { card.showInFinder() })
         m.addItem(ClosureMenuItem(title: "Open in Mail") { card.openInMail() })
-        if !card.isVideo { m.addItem(ClosureMenuItem(title: "Print…") { card.printImage() }) }
         m.addItem(ClosureMenuItem(title: "Move to Trash") { card.moveToTrash() })
         m.addItem(.separator())
         m.addItem(ClosureMenuItem(title: "Close") { card.onClose?() })
