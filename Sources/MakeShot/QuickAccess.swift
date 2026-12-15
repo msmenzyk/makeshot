@@ -188,7 +188,7 @@ final class QuickCard: NSPanel {
     }
 
     func annotate() {
-        if isVideo { open(); return }
+        if isVideo, let file { VideoEditorController.open(file); return }
         Annotator.open(shot) { [weak self] edited in
             guard let self else { return }
             self.shot = edited
@@ -232,7 +232,7 @@ final class CardView: NSView, NSDraggingSource {
             : makeButton("pin.fill", tip: "Pin") { [weak self] in self?.card?.pin() }
         pin.frame = NSRect(x: frame.width - d - m, y: frame.height - d - m, width: d, height: d)
         let edit = video
-            ? makeButton("play.fill", tip: "Play") { [weak self] in self?.card?.open() }
+            ? makeButton("scissors", tip: "Edit video") { [weak self] in self?.card?.annotate() }
             : makeButton("pencil.tip", tip: "Annotate") { [weak self] in self?.card?.annotate() }
         edit.frame = NSRect(x: frame.width - d - m, y: m, width: d, height: d)
         let finder = makeButton("folder.fill", tip: "Show in Finder") { [weak self] in self?.card?.showInFinder() }

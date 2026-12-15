@@ -12,6 +12,8 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 - Screen recording of an area or a window to MP4, with a red frame around it and a stop button with a timer in the menu bar. One click turns it into a GIF.
 - OCR: select an area and the text (Polish and English) goes to the clipboard.
 - Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder. Settings: corner, active screen, size, close after Slack send; shortcuts to save all, close all and hide overlays.
+- Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder.
+- Video editor for recordings (scissors button on the card, or `makeshot://edit-video?path=/absolute/file.mp4`): preview, timeline with thumbnails, split (⌘B), delete a segment, zoom (⌘= ⌘- ⇧Z), frame stepping with the arrow keys, export the video (⌘E) or the current frame (⇧⌘E). Tools: V select, B cut. Turn on "Open video editor after recording" in Settings → General to open it after every recording.
 - Send a screenshot or recording to a Slack channel or person: pick the workspace, the channel and send. Works with several workspaces (Settings → Slack; tokens stay in your Keychain).
 - Share menu (AirDrop, Mail, Messages, Notes).
 - Pin a screenshot above all windows.
@@ -41,7 +43,7 @@ Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screen
 
 ## Links for scripts and agents
 
-`makeshot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings` and `annotate?path=/absolute/file.png`. Try `open makeshot://capture-area` in Terminal. MakeShot asks once before it accepts links (Settings → General).
+`makeshot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings`, `annotate?path=/absolute/file.png` and `edit-video?path=/absolute/file.mp4`. Try `open makeshot://capture-area` in Terminal. MakeShot asks once before it accepts links (Settings → General).
 
 ## AI agents (MCP)
 
