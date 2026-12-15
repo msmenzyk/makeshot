@@ -332,6 +332,7 @@ private struct ScreenshotsTab: View {
                 Toggle("Include the mouse cursor in screenshots", isOn: Binding(get: { p.captureCursor }, set: { p.captureCursor = $0 }))
                 Toggle("Hide desktop icons in screenshots", isOn: Binding(get: { p.hideDesktopIcons }, set: { p.hideDesktopIcons = $0 }))
                 Toggle("Show the magnifier while selecting an area", isOn: Binding(get: { p.showMagnifier }, set: { p.showMagnifier = $0 }))
+                Toggle("Crosshair mode: guide lines while dragging", isOn: Binding(get: { p.crosshairMode }, set: { p.crosshairMode = $0 }))
             }
             Section("Screenshots") {
                 Toggle("Scale Retina screenshots to 1x", isOn: Binding(get: { p.scaleTo1x }, set: { p.scaleTo1x = $0 }))
@@ -346,9 +347,7 @@ private struct ScreenshotsTab: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("Window capture") {
-                Toggle("Include window shadow", isOn: Binding(get: { p.windowShadow }, set: { p.windowShadow = $0 }))
-            }
+            WallpaperSections()
         }
         .formStyle(.grouped)
     }

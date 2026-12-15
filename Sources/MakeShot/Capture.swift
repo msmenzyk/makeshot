@@ -15,6 +15,9 @@ enum Capture {
     /// Full-resolution image of one screen, without the cursor and without Shot's own windows.
     static func screen(_ screen: NSScreen, cursor: Bool = false, hideDesktopIcons: Bool = false) async throws -> CGImage {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        // With a chosen wallpaper, the real one is left out and ours is drawn behind the capture.
+        let wallpaper = WallpaperSettings.load()
+        let covers = hideDesktopIcons && wallpaper.kind != .desktop
         let id = displayID(of: screen)
         guard let display = content.displays.first(where: { $0.displayID == id }) else { throw CaptureError.noDisplay }
         // Hide our own cards, pins and toasts, but keep an open MakeShot menu so it can be captured.
@@ -23,7 +26,7 @@ enum Capture {
         // Its normal windows (Settings, editor, About) and open menus can be captured like any other app.
         let mine = content.windows.filter {
             ($0.owningApplication?.processID == myPID && $0.windowLayer != 0 && $0.windowLayer != menuLayer)
-                || (hideDesktopIcons && isDesktopIcons($0))
+                || (hideDesktopIcons && (isDesktopIcons($0) || (covers && isWallpaperWindow($0))))
         }
         let filter = SCContentFilter(display: display, excludingWindows: mine)
         let config = SCStreamConfiguration()
@@ -32,7 +35,8 @@ enum Capture {
         config.height = Int(CGFloat(display.height) * scale)
         config.showsCursor = cursor
         config.captureResolution = .best
-        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        return covers ? Wallpaper.cover(image, settings: wallpaper, screen: screen) : image
     }
 
     /// A rectangle of a display, captured now. `rect` is in display points with a top-left origin.
@@ -65,6 +69,11 @@ enum Capture {
     /// Finder's desktop icons live in their own windows on the desktop icon layer, above the wallpaper.
     static func isDesktopIcons(_ w: SCWindow) -> Bool {
         w.owningApplication?.bundleIdentifier == "com.apple.finder" && w.windowLayer == desktopIconLayer
+    }
+
+    /// The system wallpaper is drawn by the Dock in a window below the desktop icons.
+    static func isWallpaperWindow(_ w: SCWindow) -> Bool {
+        w.owningApplication?.bundleIdentifier == "com.apple.dock" && w.windowLayer < desktopIconLayer
     }
 
     /// Layers that window mode can pick: normal, floating and modal windows, and open menus.

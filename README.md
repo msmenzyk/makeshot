@@ -9,6 +9,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 ## Features
 
 - Capture an area, a window (with shadow) or the full screen. The area overlay freezes the screen; Space switches to window mode. Open menus can be captured too.
+- Wallpaper (desktop, colour, gradient or image) behind window screenshots, with padding, a shadow toggle and Shift for a transparent background. The same wallpaper covers the desktop when icons are hidden. Crosshair mode and a magnifier help to pick pixels.
 - Screen recording of an area or a window to MP4, with a red frame around it and a stop button with a timer in the menu bar. One click turns it into a GIF.
 - OCR: select an area and the text (Polish and English) goes to the clipboard.
 - Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder. Settings: corner, active screen, size, close after Slack send; shortcuts to save all, close all and hide overlays.

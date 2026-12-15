@@ -201,6 +201,8 @@ final class Prefs: ObservableObject {
     var shotBackground: Bool { get { d.bool(forKey: "shotBackground") } set { set(newValue, "shotBackground") } }
     var shotBackgroundPreset: Int { get { d.integer(forKey: "shotBackgroundPreset") } set { set(newValue, "shotBackgroundPreset") } }
     var showCoordinates: Bool { get { d.bool(forKey: "showCoordinates") } set { set(newValue, "showCoordinates") } }
+    /// Keep the guide lines across the whole screen while dragging, not only before the drag starts.
+    var crosshairMode: Bool { get { d.bool(forKey: "crosshairMode") } set { set(newValue, "crosshairMode") } }
     var showMagnifier: Bool { get { d.bool(forKey: "showMagnifier") } set { set(newValue, "showMagnifier") } }
     /// Include the mouse cursor in screenshots (off by default, like CleanShot X).
     var captureCursor: Bool { get { d.bool(forKey: "captureCursor") } set { set(newValue, "captureCursor") } }

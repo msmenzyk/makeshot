@@ -202,7 +202,7 @@ final class OverlayView: NSView {
             ctx.fill(bounds)
         }
 
-        if mode == .area, selection == nil, let m = mouse {
+        if mode == .area, selection == nil || Prefs.shared.crosshairMode, let m = mouse {
             // Thin guides make it easier to start the drag on a pixel edge.
             ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.5).cgColor)
             ctx.setLineWidth(1 / scale)
@@ -338,6 +338,8 @@ final class OverlayView: NSView {
             guard let w = hoveredWindow else { return }
             if picksRect { owner?.onPick?(w.rect); return }
             let s = scale, shadow = Prefs.shared.windowShadow, cursor = Prefs.shared.captureCursor
+            let transparent = event.modifierFlags.contains(.shift) // Shift: no wallpaper behind the window
+            let windowScreen = owner?.screen
             let finish = owner?.onFinish
             let skip = event.modifierFlags.contains(.shift)
             // Taken now: an open menu closes as soon as MakeShot becomes active.
@@ -345,7 +347,8 @@ final class OverlayView: NSView {
             owner?.orderOut(nil)
             Task { @MainActor in
                 if let img = try? await Capture.window(id: w.id, scale: s, shadow: shadow, cursor: cursor) {
-                    var shot = Shot(image: img, scale: s)
+                    let composed = Wallpaper.compose(window: img, scale: s, settings: WallpaperSettings.load(), transparent: transparent, screen: windowScreen)
+                    var shot = Shot(image: composed, scale: s)
                     shot.skipsBackground = skip
                     finish?(shot)
                 } else {
