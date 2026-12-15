@@ -7,8 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+Most CleanShot X features, except Cloud. Settings import from CleanShot X in one click.
+
 ### Added
 - Homebrew cask: `brew install --cask msmenzyk/tap/makeshot`. `make release` updates it after each release.
+- Quick Access: right-click menu, swipe to hide, Save All and Close All, a trash button, and a message after every action.
+- Capture: window shots with or without wallpaper and padding, horizontal scrolling capture, arrow keys in the area overlay, copy only with Ctrl, QR codes in Capture Text, a camera cursor in window mode, ask for a file name.
+- Annotate: arrow and line styles, filled shapes, text styles, Black Out, crop ratios, resize, rotate and flip, image layers, editable .makeshot projects.
+- Pins: lock mode, opacity by scroll, right-click menu with OCR.
+- Recording: video editor with cut and split, mic level and mute warning, camera shapes, crash recovery.
+- Capture History window, Open With MakeShot in Finder, printing.
+- Settings: every CleanShot X setting except Cloud, new shortcuts, and an import of CleanShot X settings and shortcuts.
+
+### Changed
+- Settings use the MTL style: dark background, a sidebar and Oswald headings.
+- Window shots have no shadow by default.
 
 ## [0.1.2] - 2026-12-14
 
