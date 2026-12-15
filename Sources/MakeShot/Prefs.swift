@@ -138,6 +138,7 @@ final class Prefs: ObservableObject {
 
     var afterQuickAccess: Bool { get { d.bool(forKey: "afterQuickAccess") } set { set(newValue, "afterQuickAccess") } }
     var afterCopy: Bool { get { d.bool(forKey: "afterCopy") } set { set(newValue, "afterCopy") } }
+    var afterVideoEditor: Bool { get { d.bool(forKey: "afterVideoEditor") } set { set(newValue, "afterVideoEditor") } }
     var afterSave: Bool { get { d.bool(forKey: "afterSave") } set { set(newValue, "afterSave") } }
     var playSounds: Bool { get { d.bool(forKey: "playSounds") } set { set(newValue, "playSounds") } }
     var format: String { get { d.string(forKey: "format") ?? "png" } set { set(newValue, "format") } }

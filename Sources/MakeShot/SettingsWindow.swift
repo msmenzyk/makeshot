@@ -180,6 +180,7 @@ private struct GeneralTab: View {
                 Toggle("Show Quick Access overlay", isOn: Binding(get: { p.afterQuickAccess }, set: { p.afterQuickAccess = $0 }))
                 Toggle("Copy to clipboard", isOn: Binding(get: { p.afterCopy }, set: { p.afterCopy = $0 }))
                 Toggle("Save to folder", isOn: Binding(get: { p.afterSave }, set: { p.afterSave = $0 }))
+                Toggle("Open video editor after recording", isOn: Binding(get: { p.afterVideoEditor }, set: { p.afterVideoEditor = $0 }))
                 Toggle("Keep recent captures in the menu", isOn: Binding(get: { p.keepHistory }, set: {
                     p.keepHistory = $0
                     if !$0 { History.shared.clear() }

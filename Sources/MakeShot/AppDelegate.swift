@@ -169,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
             switch cmd {
             case let .action(a): run(a)
             case let .annotate(file): annotate(file)
+            case let .editVideo(file): VideoEditorController.open(file)
             case .settings: SettingsWindow.show()
             }
         }
