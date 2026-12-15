@@ -34,17 +34,20 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         var fps = 60
         var systemAudio = false
         var microphone = false
+        var maxResolution = RecordingSize.Limit.original
+        var mono = false
+        var separateTracks = false
     }
 
     /// True when the file has both a system audio and a microphone track that still need mixing.
     private(set) var needsMixdown = false
 
-    private static func audioInput() -> AVAssetWriterInput {
+    private static func audioInput(channels: Int) -> AVAssetWriterInput {
         let i = AVAssetWriterInput(mediaType: .audio, outputSettings: [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
             AVSampleRateKey: 48_000,
-            AVNumberOfChannelsKey: 2,
-            AVEncoderBitRateKey: 160_000,
+            AVNumberOfChannelsKey: channels,
+            AVEncoderBitRateKey: 160_000 / 2 * channels,
         ])
         i.expectsMediaDataInRealTime = true
         return i
@@ -61,13 +64,12 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         let excepted = content.windows.filter { include.contains($0.windowID) }
         let filter = SCContentFilter(display: display, excludingApplications: me, exceptingWindows: excepted)
 
-        let pxScale = options.fullResolution ? scale : 1
-        // H.264 needs even dimensions.
-        func even(_ v: CGFloat) -> Int { max(2, Int((v * pxScale).rounded()) & ~1) }
+        let size = RecordingSize.pixels(points: rect.size, scale: scale, retina: options.fullResolution, limit: options.maxResolution)
+        let channels = options.mono ? 1 : 2
         let config = SCStreamConfiguration()
         config.sourceRect = rect
-        config.width = even(rect.width)
-        config.height = even(rect.height)
+        config.width = Int(size.width)
+        config.height = Int(size.height)
         config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(options.fps))
         config.showsCursor = options.cursor
         config.pixelFormat = kCVPixelFormatType_32BGRA
@@ -77,7 +79,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
             config.capturesAudio = true
             config.excludesCurrentProcessAudio = true
             config.sampleRate = 48_000
-            config.channelCount = 2
+            config.channelCount = channels
         }
         if options.microphone { config.captureMicrophone = true }
 
@@ -96,14 +98,14 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         guard writer.canAdd(input) else { throw RecorderError.writerFailed }
         writer.add(input)
         if options.systemAudio {
-            let a = Recorder.audioInput()
+            let a = Recorder.audioInput(channels: channels)
             if writer.canAdd(a) { writer.add(a); systemAudio = a }
         }
         if options.microphone {
-            let a = Recorder.audioInput()
+            let a = Recorder.audioInput(channels: channels)
             if writer.canAdd(a) { writer.add(a); micAudio = a }
         }
-        needsMixdown = systemAudio != nil && micAudio != nil
+        needsMixdown = systemAudio != nil && micAudio != nil && !options.separateTracks
         guard writer.startWriting() else { throw writer.error ?? RecorderError.writerFailed }
         self.writer = writer
         self.input = input
@@ -258,13 +260,16 @@ enum VideoTools {
         return try? await gen.image(at: .zero).image
     }
 
-    /// Writes an animated GIF next to the video. Defaults match CleanShot X: 15 fps, at most 800 px wide.
-    static func gif(from url: URL, fps: Int = 15, maxWidth: CGFloat = 800) async -> URL? {
+    /// Writes an animated GIF next to the video. The defaults match CleanShot X: 15 fps, at most 800 px wide.
+    static func gif(from url: URL, settings: GifSettings = GifSettings()) async -> URL? {
         let asset = AVURLAsset(url: url)
         guard let duration = try? await asset.load(.duration), duration.seconds > 0 else { return nil }
+        let fps = max(1, settings.fps)
+        let size = (try? await asset.loadTracks(withMediaType: .video).first?.load(.naturalSize)) ?? CGSize(width: 800, height: 600)
+        let width = settings.targetWidth(sourceWidth: max(1, size.width))
         let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: maxWidth, height: maxWidth * 4)
+        gen.maximumSize = CGSize(width: width, height: width * 4)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 60)
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 60)
 
@@ -274,14 +279,29 @@ enum VideoTools {
         for await result in gen.images(for: times) {
             if let image = try? result.image { frames.append(image) }
         }
-        // ImageIO needs the exact frame count up front, so the frames are collected first.
+        // Frames that repeat the one before are dropped and the first one stays on screen longer.
+        let runs = settings.optimize
+            ? GifSettings.mergeRuns(frames.map(pixelHash))
+            : frames.indices.map { (index: $0, count: 1) }
         let out = url.deletingPathExtension().appendingPathExtension("gif")
+        // ImageIO needs the exact frame count up front, so the frames are collected first.
         guard !frames.isEmpty,
-              let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.gif.identifier as CFString, frames.count, nil)
+              let dest = CGImageDestinationCreateWithURL(out as CFURL, UTType.gif.identifier as CFString, runs.count, nil)
         else { return nil }
         CGImageDestinationSetProperties(dest, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
-        let frameProps = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 1.0 / Double(fps)]] as CFDictionary
-        frames.forEach { CGImageDestinationAddImage(dest, $0, frameProps) }
+        for run in runs {
+            let props = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: Double(run.count) / Double(fps)]] as CFDictionary
+            CGImageDestinationAddImage(dest, frames[run.index], props)
+        }
         return CGImageDestinationFinalize(dest) ? out : nil
+    }
+
+    /// Hash of the pixels, to spot frames that did not change.
+    static func pixelHash(_ image: CGImage) -> Int {
+        var hasher = Hasher()
+        hasher.combine(image.width)
+        hasher.combine(image.height)
+        if let data = image.dataProvider?.data { hasher.combine(data as Data) }
+        return hasher.finalize()
     }
 }

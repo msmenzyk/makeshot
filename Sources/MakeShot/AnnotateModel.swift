@@ -2,7 +2,7 @@ import AppKit
 import CoreImage
 
 enum Tool: String, CaseIterable {
-    case select, arrow, line, rect, ellipse, pencil, text, counter, highlight, pixelate, spotlight, crop, background
+    case select, arrow, line, rect, filledRect, ellipse, pencil, text, counter, highlight, pixelate, spotlight, crop, background, image
 
     var symbol: String {
         switch self {
@@ -10,6 +10,7 @@ enum Tool: String, CaseIterable {
         case .arrow: "arrow.up.right"
         case .line: "line.diagonal"
         case .rect: "rectangle"
+        case .filledRect: "rectangle.fill"
         case .ellipse: "circle"
         case .pencil: "scribble"
         case .text: "textformat"
@@ -19,6 +20,7 @@ enum Tool: String, CaseIterable {
         case .spotlight: "flashlight.on.fill"
         case .crop: "crop"
         case .background: "photo.artframe"
+        case .image: "photo"
         }
     }
 
@@ -28,6 +30,7 @@ enum Tool: String, CaseIterable {
         case .arrow: "a"
         case .line: "l"
         case .rect: "r"
+        case .filledRect: "f"
         case .ellipse: "o"
         case .pencil: "p"
         case .text: "t"
@@ -37,6 +40,7 @@ enum Tool: String, CaseIterable {
         case .spotlight: "s"
         case .crop: "c"
         case .background: "g"
+        case .image: "" // not a drawing tool: images come from ⌘I and ⇧⌘I
         }
     }
 
@@ -46,6 +50,7 @@ enum Tool: String, CaseIterable {
         case .arrow: "Arrow"
         case .line: "Line"
         case .rect: "Rectangle"
+        case .filledRect: "Filled Rectangle"
         case .ellipse: "Ellipse"
         case .pencil: "Pencil"
         case .text: "Text"
@@ -55,10 +60,11 @@ enum Tool: String, CaseIterable {
         case .spotlight: "Spotlight"
         case .crop: "Crop"
         case .background: "Background"
+        case .image: "Image"
         }
     }
 
-    var usesColor: Bool { ![.select, .pixelate, .spotlight, .crop, .background].contains(self) }
+    var usesColor: Bool { ![.select, .pixelate, .spotlight, .crop, .background, .image].contains(self) }
     var usesSize: Bool { [.arrow, .line, .rect, .ellipse, .pencil, .text, .counter].contains(self) }
 }
 
@@ -68,6 +74,8 @@ struct MarkStyle {
     var filled = false    // rectangle and ellipse
     var textStyle = 0     // 0 outline, 1 box, 2 plain
     var blur = false      // pixelate tool: false = pixelate, true = gaussian blur
+    var arrow = 0         // arrow head: 0 classic, 1 open, 2 double, 3 dot, 4 curved
+    var dash = 0          // line, arrow, rectangle, ellipse: 0 solid, 1 dashed, 2 dotted
 }
 
 enum Palette {
@@ -82,6 +90,13 @@ enum Palette {
         .white,
     ]
 
+    /// Spoken and shown names, same order as `colors`.
+    static let names = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Black", "White"]
+
+    static func name(of c: NSColor) -> String {
+        colors.firstIndex(of: c).map { names[$0] } ?? "Custom"
+    }
+
     /// Background presets: name and gradient stops (top-left to bottom-right).
     static let backgrounds: [(name: String, colors: [NSColor])] = [
         ("Pool", [hex(0x84CBED), hex(0x0A6690)]),
@@ -91,6 +106,9 @@ enum Palette {
         ("Sunset", [hex(0xF6D365), hex(0xFDA085)]),
         ("Paper", [hex(0xFFFFFF), hex(0xE4E4E7)]),
     ]
+
+    static let arrowStyles = ["Classic", "Open", "Double ended", "Line with dot", "Curved"]
+    static let dashStyles = ["Solid", "Dashed", "Dotted"]
 
     static func hex(_ v: Int) -> NSColor {
         NSColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
@@ -118,6 +136,7 @@ struct Mark {
         case highlight(CGRect)
         case pixelate(CGRect)
         case spotlight(CGRect)
+        case image(CGRect, CGImage)
     }
 
     var id = UUID()
@@ -136,6 +155,7 @@ struct Mark {
         case .highlight: .highlight
         case .pixelate: .pixelate
         case .spotlight: .spotlight
+        case .image: .image
         }
     }
 
@@ -146,7 +166,7 @@ struct Mark {
 
     var rect: CGRect? {
         switch kind {
-        case let .rect(r), let .ellipse(r), let .highlight(r), let .pixelate(r), let .spotlight(r): r
+        case let .rect(r), let .ellipse(r), let .highlight(r), let .pixelate(r), let .spotlight(r), let .image(r, _): r
         default: nil
         }
     }
@@ -159,9 +179,41 @@ struct Mark {
         case .highlight: m.kind = .highlight(r)
         case .pixelate: m.kind = .pixelate(r)
         case .spotlight: m.kind = .spotlight(r)
+        case let .image(_, img): m.kind = .image(r, img)
         default: break
         }
         return m
+    }
+
+    /// Dash lengths for the line style, scaled with the line width. Dots are zero-length dashes with round caps.
+    func dashPattern(_ s: CGFloat) -> [CGFloat] {
+        let lw = lineWidth(s)
+        switch style.dash {
+        case 1: return [lw * 2.5, lw * 2]
+        case 2: return [0.001, lw * 2.2]
+        default: return []
+        }
+    }
+
+    /// Control point of the curved arrow: the middle of the chord pushed sideways by a quarter of its length.
+    static func curveControl(_ a: CGPoint, _ b: CGPoint) -> CGPoint {
+        let dx = b.x - a.x, dy = b.y - a.y
+        return CGPoint(x: (a.x + b.x) / 2 - dy * 0.25, y: (a.y + b.y) / 2 + dx * 0.25)
+    }
+
+    /// Points along an arrow, used for hit testing. Curved arrows follow the curve.
+    func arrowPoints(_ a: CGPoint, _ b: CGPoint) -> [CGPoint] {
+        guard style.arrow == 4 else { return [a, b] }
+        let c = Mark.curveControl(a, b)
+        return (0...16).map { (i: Int) -> CGPoint in
+            let t: CGFloat = CGFloat(i) / 16
+            let u: CGFloat = 1 - t
+            // Quadratic Bezier weights, split up so the type checker stays fast.
+            let wa: CGFloat = u * u, wc: CGFloat = 2 * u * t, wb: CGFloat = t * t
+            let x: CGFloat = wa * a.x + wc * c.x + wb * b.x
+            let y: CGFloat = wa * a.y + wc * c.y + wb * b.y
+            return CGPoint(x: x, y: y)
+        }
     }
 
     // MARK: Text
@@ -195,6 +247,10 @@ struct Mark {
 
     func bounds(_ s: CGFloat) -> CGRect {
         switch kind {
+        case let .arrow(a, b) where style.arrow == 4:
+            let pts = arrowPoints(a, b)
+            let xs = pts.map(\.x), ys = pts.map(\.y)
+            return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
         case let .arrow(a, b), let .line(a, b):
             return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
         case let .pencil(pts):
@@ -215,7 +271,10 @@ struct Mark {
     func hit(_ p: CGPoint, tol: CGFloat, s: CGFloat, strict: Bool) -> Bool {
         let t = tol + lineWidth(s) / 2
         switch kind {
-        case let .arrow(a, b), let .line(a, b):
+        case let .arrow(a, b):
+            let pts = arrowPoints(a, b)
+            return zip(pts, pts.dropFirst()).contains { Geo.distance(p, $0, $1) <= t }
+        case let .line(a, b):
             return Geo.distance(p, a, b) <= t
         case let .pencil(pts):
             return zip(pts, pts.dropFirst()).contains { Geo.distance(p, $0, $1) <= t }
@@ -224,7 +283,7 @@ struct Mark {
         case let .rect(r), let .ellipse(r):
             if style.filled || !strict { return r.insetBy(dx: -t, dy: -t).contains(p) }
             return r.insetBy(dx: -t, dy: -t).contains(p) && !r.insetBy(dx: t, dy: t).contains(p)
-        case let .highlight(r), let .pixelate(r), let .spotlight(r):
+        case let .highlight(r), let .pixelate(r), let .spotlight(r), let .image(r, _):
             if !strict { return r.insetBy(dx: -t, dy: -t).contains(p) }
             return r.insetBy(dx: -t, dy: -t).contains(p) && !r.insetBy(dx: t, dy: t).contains(p)
         }
@@ -338,9 +397,16 @@ struct DocLayout {
     let viewport: CGRect
     let pad: CGFloat
 
-    init(imageSize: CGSize, state: DocState, scale: CGFloat, editingCrop: Bool) {
+    /// With `autoExpand`, marks that reach past the image grow the document (only while there is no crop).
+    init(imageSize: CGSize, state: DocState, scale: CGFloat, editingCrop: Bool, autoExpand: Bool = false) {
         let full = CGRect(origin: .zero, size: imageSize)
-        viewport = editingCrop ? full : (state.crop ?? full)
+        var view = editingCrop ? full : (state.crop ?? full)
+        if autoExpand, !editingCrop, state.crop == nil {
+            for m in state.marks {
+                view = view.union(m.bounds(scale).insetBy(dx: -m.lineWidth(scale) / 2, dy: -m.lineWidth(scale) / 2).integral)
+            }
+        }
+        viewport = view
         pad = state.bg.enabled && !editingCrop ? (state.bg.padding * scale).rounded() : 0
     }
 
@@ -382,6 +448,10 @@ enum Renderer {
         ctx.saveGState()
         ctx.addPath(CGPath(roundedRect: imageRect, cornerWidth: radius, cornerHeight: radius, transform: nil))
         ctx.clip()
+        if layout.viewport != CGRect(x: 0, y: 0, width: image.width, height: image.height), state.crop == nil {
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(imageRect) // the grown part of the canvas is white
+        }
         ctx.translateBy(x: layout.dx, y: layout.dy)
         drawFlipped(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height), ctx: ctx)
         ctx.restoreGState()
@@ -422,6 +492,8 @@ enum Renderer {
     }
 
     private static func shadow(_ ctx: CGContext, _ s: CGFloat) {
+        // Settings → Annotate: "Draw shadow on objects". Read here because the renderer is static.
+        guard UserDefaults.standard.object(forKey: "annotateShadow") as? Bool ?? true else { return }
         ctx.setShadow(offset: CGSize(width: 0, height: -1 * s), blur: 4 * s, color: CGColor(gray: 0, alpha: 0.35))
     }
 
@@ -438,42 +510,28 @@ enum Renderer {
 
         switch m.kind {
         case let .arrow(a, b):
-            let len = hypot(b.x - a.x, b.y - a.y)
-            guard len > 1 else { return }
-            let angle = atan2(b.y - a.y, b.x - a.x)
-            let head = min(max(lw * 3.2, 14 * s), len * 0.6)
-            let spread: CGFloat = .pi / 6.5
-            let back = CGPoint(x: b.x - cos(angle) * head * 0.75, y: b.y - sin(angle) * head * 0.75)
-            shadow(ctx, s)
-            ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            ctx.move(to: a)
-            ctx.addLine(to: back)
-            ctx.strokePath()
-            ctx.move(to: b)
-            ctx.addLine(to: CGPoint(x: b.x - cos(angle - spread) * head, y: b.y - sin(angle - spread) * head))
-            ctx.addLine(to: back)
-            ctx.addLine(to: CGPoint(x: b.x - cos(angle + spread) * head, y: b.y - sin(angle + spread) * head))
-            ctx.closePath()
-            ctx.fillPath()
-            ctx.endTransparencyLayer()
+            drawArrow(m, a, b, s: s, ctx: ctx)
         case let .line(a, b):
             shadow(ctx, s)
+            ctx.setLineDash(phase: 0, lengths: m.dashPattern(s))
             ctx.move(to: a)
             ctx.addLine(to: b)
             ctx.strokePath()
         case let .rect(r):
             shadow(ctx, s)
+            if !m.style.filled { ctx.setLineDash(phase: 0, lengths: m.dashPattern(s)) }
             let path = CGPath(roundedRect: r, cornerWidth: min(4 * s, r.width / 2), cornerHeight: min(4 * s, r.height / 2), transform: nil)
             ctx.addPath(path)
             if m.style.filled { ctx.fillPath() } else { ctx.strokePath() }
         case let .ellipse(r):
             shadow(ctx, s)
+            if !m.style.filled { ctx.setLineDash(phase: 0, lengths: m.dashPattern(s)) }
             if m.style.filled { ctx.fillEllipse(in: r) } else { ctx.strokeEllipse(in: r) }
         case let .pencil(pts):
             guard let first = pts.first else { return }
             shadow(ctx, s)
             ctx.move(to: first)
-            if pts.count < 3 {
+            if pts.count < 3 || !(UserDefaults.standard.object(forKey: "annotateSmooth") as? Bool ?? true) {
                 pts.dropFirst().forEach { ctx.addLine(to: $0) }
             } else {
                 // Quadratic curves through the mid points give a smooth line from jittery mouse input.
@@ -494,6 +552,9 @@ enum Renderer {
             drawFlipped(img, in: r.integral, ctx: ctx)
         case .spotlight:
             break // drawn together in drawSpotlights
+        case let .image(r, img):
+            ctx.interpolationQuality = .high
+            drawFlipped(img, in: r, ctx: ctx)
         case let .text(p, str):
             let rect = m.textRect(s)
             let pad = m.textPadding(s)
@@ -524,6 +585,59 @@ enum Renderer {
         }
     }
 
+    private static func drawArrow(_ m: Mark, _ a: CGPoint, _ b: CGPoint, s: CGFloat, ctx: CGContext) {
+        let lw = m.lineWidth(s)
+        let len = hypot(b.x - a.x, b.y - a.y)
+        guard len > 1 else { return }
+        let st = m.style.arrow
+        let curved = st == 4
+        let ctrl = curved ? Mark.curveControl(a, b) : CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2)
+        // Direction the head points in at each end: along the chord, or along the curve tangent.
+        let endAngle = curved ? atan2(b.y - ctrl.y, b.x - ctrl.x) : atan2(b.y - a.y, b.x - a.x)
+        let startAngle = curved ? atan2(a.y - ctrl.y, a.x - ctrl.x) : atan2(a.y - b.y, a.x - b.x)
+        let double = st == 2
+        let head = min(max(lw * 3.2, 14 * s), len * (double ? 0.4 : 0.6))
+        let spread: CGFloat = .pi / 6.5
+        func back(_ tip: CGPoint, _ ang: CGFloat) -> CGPoint {
+            CGPoint(x: tip.x - cos(ang) * head * 0.75, y: tip.y - sin(ang) * head * 0.75)
+        }
+        func wing(_ tip: CGPoint, _ ang: CGFloat, _ d: CGFloat) -> CGPoint {
+            CGPoint(x: tip.x - cos(ang + d) * head, y: tip.y - sin(ang + d) * head)
+        }
+        func solidHead(_ tip: CGPoint, _ ang: CGFloat) {
+            ctx.move(to: tip)
+            ctx.addLine(to: wing(tip, ang, -spread))
+            ctx.addLine(to: back(tip, ang))
+            ctx.addLine(to: wing(tip, ang, spread))
+            ctx.closePath()
+            ctx.fillPath()
+        }
+        let open = st == 1, dot = st == 3
+        let shaftStart = double ? back(a, startAngle) : a
+        let shaftEnd = open || dot ? b : back(b, endAngle)
+
+        shadow(ctx, s)
+        ctx.beginTransparencyLayer(auxiliaryInfo: nil)
+        ctx.setLineDash(phase: 0, lengths: m.dashPattern(s))
+        ctx.move(to: shaftStart)
+        if curved { ctx.addQuadCurve(to: shaftEnd, control: ctrl) } else { ctx.addLine(to: shaftEnd) }
+        ctx.strokePath()
+        ctx.setLineDash(phase: 0, lengths: [])
+        if open {
+            ctx.move(to: wing(b, endAngle, -spread * 1.6))
+            ctx.addLine(to: b)
+            ctx.addLine(to: wing(b, endAngle, spread * 1.6))
+            ctx.strokePath()
+        } else if dot {
+            let r = max(lw * 1.8, 5 * s)
+            ctx.fillEllipse(in: CGRect(x: b.x - r, y: b.y - r, width: r * 2, height: r * 2))
+        } else {
+            solidHead(b, endAngle)
+            if double { solidHead(a, startAngle) }
+        }
+        ctx.endTransparencyLayer()
+    }
+
     /// Pixelated or blurred copy of a part of the image, cached because it is redrawn on every mouse move.
     private static func obscured(_ image: CGImage, rect: CGRect, blur: Bool, s: CGFloat) -> CGImage? {
         let r = rect.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
@@ -552,8 +666,9 @@ enum Renderer {
         return result
     }
 
-    static func export(_ image: CGImage, state: DocState, scale s: CGFloat) -> CGImage? {
-        let layout = DocLayout(imageSize: CGSize(width: image.width, height: image.height), state: state, scale: s, editingCrop: false)
+    static func export(_ image: CGImage, state: DocState, scale s: CGFloat, autoExpand: Bool = false) -> CGImage? {
+        let layout = DocLayout(imageSize: CGSize(width: image.width, height: image.height), state: state, scale: s,
+                               editingCrop: false, autoExpand: autoExpand)
         let w = Int(layout.size.width.rounded()), h = Int(layout.size.height.rounded())
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,

@@ -4,7 +4,7 @@ import Carbon.HIToolbox
 import ServiceManagement
 import SwiftUI
 
-enum SettingsTab: String, CaseIterable { case general, shortcuts, quickAccess, screenshots, recording, slack, ai }
+enum SettingsTab: String, CaseIterable { case general, shortcuts, quickAccess, screenshots, recording, annotate, advanced, slack, ai, about }
 
 /// Which tab is open, so other windows can open Settings on a given tab.
 @MainActor
@@ -46,11 +46,14 @@ struct SettingsView: View {
             QuickAccessTab().tabItem { Label("Quick Access", systemImage: "square.stack") }.tag(SettingsTab.quickAccess)
             ScreenshotsTab().tabItem { Label("Screenshots", systemImage: "camera") }.tag(SettingsTab.screenshots)
             RecordingTab().tabItem { Label("Recording", systemImage: "record.circle") }.tag(SettingsTab.recording)
+            AnnotateTab().tabItem { Label("Annotate", systemImage: "pencil.tip") }.tag(SettingsTab.annotate)
+            AdvancedTab().tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }.tag(SettingsTab.advanced)
             SlackTab().tabItem { Label("Slack", systemImage: "number") }.tag(SettingsTab.slack)
             AITab().tabItem { Label("AI", systemImage: "sparkles") }.tag(SettingsTab.ai)
+            AboutTab().tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsTab.about)
         }
         .padding(20)
-        .frame(width: 600, height: 500)
+        .frame(width: 760, height: 520)
     }
 }
 
@@ -176,10 +179,9 @@ private struct GeneralTab: View {
                     Button("Open") { NSWorkspace.shared.open(p.saveFolder) }
                 }
             }
-            Section("After capture") {
-                Toggle("Show Quick Access overlay", isOn: Binding(get: { p.afterQuickAccess }, set: { p.afterQuickAccess = $0 }))
-                Toggle("Copy to clipboard", isOn: Binding(get: { p.afterCopy }, set: { p.afterCopy = $0 }))
-                Toggle("Save to folder", isOn: Binding(get: { p.afterSave }, set: { p.afterSave = $0 }))
+            AfterCaptureMatrix()
+            GeneralExtras()
+            Section("History") {
                 Toggle("Keep recent captures in the menu", isOn: Binding(get: { p.keepHistory }, set: {
                     p.keepHistory = $0
                     if !$0 { History.shared.clear() }
@@ -188,7 +190,12 @@ private struct GeneralTab: View {
                     Text("Saving is off, so recent captures are kept in a private folder (only you can read it, not backed up) until they drop off the list or you clear it.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Toggle("Play sound", isOn: Binding(get: { p.playSounds }, set: { p.playSounds = $0 }))
+            }
+            Section("Annotate") {
+                Toggle("Automatically expand the canvas for shapes outside the image", isOn: Binding(get: { p.annotateAutoExpand }, set: { p.annotateAutoExpand = $0 }))
+                Toggle("Keep the editor window on top", isOn: Binding(get: { p.annotateAlwaysOnTop }, set: { p.annotateAlwaysOnTop = $0 }))
+                Toggle("Inverse arrow direction (hold ⌥ to flip it)", isOn: Binding(get: { p.annotateInverseArrow }, set: { p.annotateInverseArrow = $0 }))
+                Toggle("Show colour names in the colour picker", isOn: Binding(get: { p.annotateColorNames }, set: { p.annotateColorNames = $0 }))
             }
             Section("System") {
                 Toggle("Open at login", isOn: Binding(get: { loginOn }, set: { setLogin($0) }))
@@ -273,17 +280,22 @@ private struct QuickAccessTab: View {
 
     var body: some View {
         Form {
-            Picker("Position", selection: Binding(get: { p.qaLeft }, set: { p.qaLeft = $0 })) {
-                Text("Bottom left").tag(true)
-                Text("Bottom right").tag(false)
+            Picker("Horizontal position", selection: Binding(get: { p.qaLeft }, set: { p.qaLeft = $0 })) {
+                Text("Left").tag(true)
+                Text("Right").tag(false)
             }
+            Picker("Vertical position", selection: Binding(get: { p.qaTop }, set: { p.qaTop = $0 })) {
+                Text("Bottom").tag(false)
+                Text("Top").tag(true)
+            }
+            Toggle("Show on the screen with the cursor", isOn: Binding(get: { p.qaActiveScreen }, set: { p.qaActiveScreen = $0 }))
+            HStack {
+                Text("Overlay size")
+                Slider(value: Binding(get: { p.qaScale }, set: { p.qaScale = $0 }), in: QuickAccessLayout.scaleRange)
+            }
+            Toggle("Close after sending to Slack", isOn: Binding(get: { p.qaCloseAfterSend }, set: { p.qaCloseAfterSend = $0 }))
             Toggle("Close after dragging", isOn: Binding(get: { p.qaCloseAfterDrag }, set: { p.qaCloseAfterDrag = $0 }))
-            Picker("Close automatically", selection: Binding(get: { p.qaAutoClose }, set: { p.qaAutoClose = $0 })) {
-                Text("Never").tag(0)
-                Text("After 10 seconds").tag(10)
-                Text("After 30 seconds").tag(30)
-                Text("After 1 minute").tag(60)
-            }
+            QuickAccessExtras()
         }
         .formStyle(.grouped)
     }
@@ -295,29 +307,35 @@ private struct ScreenshotsTab: View {
     var body: some View {
         Form {
             Section("File") {
-                Picker("Format", selection: Binding(get: { p.format }, set: { p.format = $0 })) {
-                    Text("PNG").tag("png")
-                    Text("JPG").tag("jpg")
-                }
                 TextField("File name", text: Binding(get: { p.nameTemplate }, set: { p.nameTemplate = $0 }))
                 Text("Tokens: %y year, %m month, %d day, %H hour, %M minute, %S second")
                     .font(.caption).foregroundStyle(.secondary)
                 LabeledContent("Example", value: p.fileName(retina: true))
                 Toggle("Use UTC time in file name", isOn: Binding(get: { p.utcTime }, set: { p.utcTime = $0 }))
                 Toggle("Add @2x to Retina screenshots", isOn: Binding(get: { p.retinaSuffix }, set: { p.retinaSuffix = $0 }))
+                Toggle("Ask for name after every capture", isOn: Binding(get: { p.askName }, set: { p.askName = $0 }))
             }
-            Section("Text recognition (OCR)") {
-                Toggle("Keep line breaks", isOn: Binding(get: { p.ocrKeepLineBreaks }, set: { p.ocrKeepLineBreaks = $0 }))
-                Toggle("Detect and repair links", isOn: Binding(get: { p.ocrDetectLinks }, set: { p.ocrDetectLinks = $0 }))
-            }
+            ScreenshotExtras()
             Section("Cursor") {
                 Toggle("Include the mouse cursor in screenshots", isOn: Binding(get: { p.captureCursor }, set: { p.captureCursor = $0 }))
                 Toggle("Hide desktop icons in screenshots", isOn: Binding(get: { p.hideDesktopIcons }, set: { p.hideDesktopIcons = $0 }))
                 Toggle("Show the magnifier while selecting an area", isOn: Binding(get: { p.showMagnifier }, set: { p.showMagnifier = $0 }))
+                Toggle("Crosshair mode: guide lines while dragging", isOn: Binding(get: { p.crosshairMode }, set: { p.crosshairMode = $0 }))
             }
-            Section("Window capture") {
-                Toggle("Include window shadow", isOn: Binding(get: { p.windowShadow }, set: { p.windowShadow = $0 }))
+            Section("Screenshots") {
+                Toggle("Scale Retina screenshots to 1x", isOn: Binding(get: { p.scaleTo1x }, set: { p.scaleTo1x = $0 }))
+                Toggle("Add a 1 px border to all screenshots", isOn: Binding(get: { p.shotBorder }, set: { p.shotBorder = $0 }))
+                Toggle("Show coordinates while selecting an area", isOn: Binding(get: { p.showCoordinates }, set: { p.showCoordinates = $0 }))
+                Toggle("Add a background to every screenshot", isOn: Binding(get: { p.shotBackground }, set: { p.shotBackground = $0 }))
+                if p.shotBackground {
+                    Picker("Background", selection: Binding(get: { p.shotBackgroundPreset }, set: { p.shotBackgroundPreset = $0 })) {
+                        ForEach(Palette.backgrounds.indices, id: \.self) { Text(Palette.backgrounds[$0].name).tag($0) }
+                    }
+                    Text("Hold Shift when you finish selecting to skip the background.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
+            WallpaperSections()
         }
         .formStyle(.grouped)
     }
@@ -336,6 +354,15 @@ private struct RecordingTab: View {
                     // Ask now, so the permission prompt does not appear in the middle of a recording.
                     if $0 { AVCaptureDevice.requestAccess(for: .audio) { _ in } }
                 }))
+                Toggle("Record audio in mono", isOn: Binding(get: { p.recordMono }, set: { p.recordMono = $0 }))
+                if p.recordSystemAudio && p.recordMicrophone {
+                    Toggle("Keep the microphone and the Mac's sound as separate tracks", isOn: Binding(get: { p.recordSeparateTracks }, set: { p.recordSeparateTracks = $0 }))
+                }
+                Toggle("Show the camera in a bubble", isOn: Binding(get: { p.recordCamera }, set: {
+                    p.recordCamera = $0
+                    if $0 { AVCaptureDevice.requestAccess(for: .video) { _ in } }
+                }))
+                Toggle("Dim the screen around the area", isOn: Binding(get: { p.recordDim }, set: { p.recordDim = $0 }))
                 Toggle("Highlight the cursor and clicks", isOn: Binding(get: { p.recordHighlightClicks }, set: { p.recordHighlightClicks = $0 }))
                 Toggle("Show pressed keys", isOn: Binding(get: { p.recordShowKeystrokes }, set: {
                     p.recordShowKeystrokes = $0
@@ -348,19 +375,24 @@ private struct RecordingTab: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Toggle("Record at Retina resolution", isOn: Binding(get: { p.recordFullResolution }, set: { p.recordFullResolution = $0 }))
+                Picker("Max resolution", selection: Binding(get: { p.recordMaxResolution }, set: { p.recordMaxResolution = $0 })) {
+                    ForEach(RecordingSize.Limit.allCases, id: \.rawValue) { Text($0.label).tag($0.rawValue) }
+                }
                 Picker("Countdown", selection: Binding(get: { p.recordCountdown }, set: { p.recordCountdown = $0 })) {
                     Text("Off").tag(0)
                     Text("3 seconds").tag(3)
                     Text("5 seconds").tag(5)
                 }
                 Picker("Frame rate", selection: Binding(get: { p.recordFPS }, set: { p.recordFPS = $0 })) {
+                    Text("24 fps").tag(24)
                     Text("30 fps").tag(30)
                     Text("60 fps").tag(60)
                 }
             } footer: {
-                Text("Videos are saved as MP4 in the screenshots folder. Retina resolution makes files about four times bigger. Use the GIF button on the card to make a GIF (15 fps, up to 800 px wide).")
+                Text("Videos are saved as MP4 in the screenshots folder. Retina resolution makes files about four times bigger. Use the GIF button on the card to make a GIF (see the GIF settings below).")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            RecordingExtras()
         }
         .formStyle(.grouped)
     }

@@ -18,10 +18,12 @@ final class RecordingOverlay {
     private let showClicks: Bool
     private let showKeys: Bool
     private let showAllKeys: Bool
+    private let look: OverlayLook
 
     var windowID: CGWindowID { CGWindowID(window.windowNumber) }
 
-    init(screen: NSScreen, clicks: Bool, keystrokes: Bool, allKeys: Bool = false) {
+    init(screen: NSScreen, clicks: Bool, keystrokes: Bool, allKeys: Bool = false, look: OverlayLook = OverlayLook()) {
+        self.look = look
         screenFrame = screen.frame
         showAllKeys = allKeys
         showClicks = clicks
@@ -39,10 +41,10 @@ final class RecordingOverlay {
         window.contentView = view
         root.contentsScale = screen.backingScaleFactor
 
-        let r: CGFloat = 22
+        let r = look.haloRadius
         halo.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
-        halo.fillColor = NSColor.systemYellow.withAlphaComponent(0.28).cgColor
-        halo.strokeColor = NSColor.systemYellow.withAlphaComponent(0.7).cgColor
+        halo.fillColor = look.color.withAlphaComponent(0.28).cgColor
+        halo.strokeColor = look.color.withAlphaComponent(0.7).cgColor
         halo.lineWidth = 1.5
         halo.isHidden = !clicks
         root.addSublayer(halo)
@@ -114,10 +116,10 @@ final class RecordingOverlay {
 
     func ripple(at p: NSPoint, right: Bool) {
         let ring = CAShapeLayer()
-        let r: CGFloat = 26
+        let r = look.rippleRadius
         ring.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
         ring.fillColor = nil
-        ring.strokeColor = (right ? NSColor.systemBlue : NSColor.systemYellow).cgColor
+        ring.strokeColor = (right ? NSColor.systemBlue : look.color).cgColor
         ring.lineWidth = 3
         ring.position = local(p)
         root.addSublayer(ring)
@@ -137,13 +139,17 @@ final class RecordingOverlay {
 
     func show(keys text: String) {
         guard !text.isEmpty else { return }
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 30, weight: .semibold)]
+        let fontSize = 30 * look.keysScale
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: fontSize, weight: .semibold)]
         let size = (text as NSString).size(withAttributes: attrs)
         let box = CGSize(width: size.width + 40, height: size.height + 20)
+        keys.fontSize = fontSize
+        keys.font = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+        let boxY = look.keysAtTop ? screenFrame.height - box.height - 70 : 70
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         keys.string = text
-        keysBox.frame = CGRect(x: (screenFrame.width - box.width) / 2, y: 70, width: box.width, height: box.height)
+        keysBox.frame = CGRect(x: (screenFrame.width - box.width) / 2, y: boxY, width: box.width, height: box.height)
         keys.frame = CGRect(x: 0, y: 10, width: box.width, height: size.height)
         keysBox.opacity = 1
         CATransaction.commit()

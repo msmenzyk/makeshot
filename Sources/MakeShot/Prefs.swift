@@ -53,7 +53,18 @@ struct KeyCombo: Codable, Equatable {
 
 enum HotKeyAction: String, CaseIterable, Identifiable {
     case area, window, fullscreen, ocr, record, previousArea, timer, allInOne, agent, scrolling
+    case qaSaveAll, qaCloseAll, qaToggle
+    case restoreLast, openHistory, togglePins, closePins, pinLast, pinImage, copyArea, saveArea, annotateArea, pinArea
     var id: String { rawValue }
+
+    /// Extra actions: no default key, and they sit in the "More Actions" menu.
+    var isExtra: Bool {
+        switch self {
+        case .restoreLast, .openHistory, .togglePins, .closePins, .pinLast, .pinImage,
+             .copyArea, .saveArea, .annotateArea, .pinArea, .qaSaveAll, .qaCloseAll, .qaToggle: true
+        default: false
+        }
+    }
 
     var title: String {
         switch self {
@@ -67,6 +78,19 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .allInOne: "All-In-One"
         case .agent: "Capture for Agent (copy path)"
         case .scrolling: "Scrolling Capture"
+        case .qaSaveAll: "Save All Overlays"
+        case .qaCloseAll: "Close All Overlays"
+        case .qaToggle: "Hide or Show Overlays"
+        case .restoreLast: "Restore Last Capture"
+        case .openHistory: "Open Capture History"
+        case .togglePins: "Toggle Pins Visibility"
+        case .closePins: "Close All Pins"
+        case .pinLast: "Pin Last Screenshot"
+        case .pinImage: "Choose and Pin an Image…"
+        case .copyArea: "Capture Area & Copy to Clipboard"
+        case .saveArea: "Capture Area & Save"
+        case .annotateArea: "Capture Area & Annotate"
+        case .pinArea: "Capture Area & Pin"
         }
     }
 
@@ -82,6 +106,19 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .allInOne: "square.grid.2x2"
         case .agent: "terminal"
         case .scrolling: "arrow.up.and.down.text.horizontal"
+        case .qaSaveAll: "square.and.arrow.down.on.square"
+        case .qaCloseAll: "xmark.square"
+        case .qaToggle: "eye.slash"
+        case .restoreLast: "arrow.uturn.backward.square"
+        case .openHistory: "clock.arrow.circlepath"
+        case .togglePins: "eye"
+        case .closePins: "pin.slash"
+        case .pinLast: "pin"
+        case .pinImage: "photo.badge.plus"
+        case .copyArea: "doc.on.clipboard"
+        case .saveArea: "square.and.arrow.down"
+        case .annotateArea: "pencil.tip.crop.circle"
+        case .pinArea: "pin.circle"
         }
     }
 
@@ -95,7 +132,10 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .ocr: return KeyCombo(key: kVK_ANSI_2, mods: m)
         case .record: return KeyCombo(key: kVK_ANSI_5, mods: m)
         case .previousArea: return KeyCombo(key: kVK_ANSI_6, mods: m)
-        case .timer: return nil
+        case .timer, .qaSaveAll, .qaCloseAll, .qaToggle: return nil
+
+        case .restoreLast, .openHistory, .togglePins, .closePins, .pinLast, .pinImage,
+             .copyArea, .saveArea, .annotateArea, .pinArea: return nil
         case .allInOne: return KeyCombo(key: kVK_ANSI_1, mods: m)
         case .agent: return KeyCombo(key: kVK_ANSI_A, mods: m)
         case .scrolling: return KeyCombo(key: kVK_ANSI_7, mods: m)
@@ -107,7 +147,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
 @MainActor
 final class Prefs: ObservableObject {
     static let shared = Prefs()
-    private let d = UserDefaults.standard
+    let d = UserDefaults.standard
 
     /// Fires after any change, so the app can re-register shortcuts.
     var onChange: (() -> Void)?
@@ -116,13 +156,16 @@ final class Prefs: ObservableObject {
         d.register(defaults: [
             "afterQuickAccess": true, "afterCopy": true, "afterSave": true,
             "playSounds": true, "format": "png", "nameTemplate": "MakeShot %y-%m-%d at %H.%M.%S",
-            "utcTime": false, "retinaSuffix": false, "windowShadow": true,
-            "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
+            "utcTime": false, "retinaSuffix": false, "askName": false, "windowShadow": false,
+            "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0, "qaTop": false, "qaActiveScreen": true, "qaScale": 1.0, "qaCloseAfterSend": true,
             "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": false, "recordFullResolution": false, "recordFPS": 60,
+            "scaleTo1x": false, "shotBorder": false, "shotBackground": false, "shotBackgroundPreset": 0, "showCoordinates": false,
         ])
+        d.register(defaults: ["recordMaxResolution": "original", "recordDim": true])
+        registerExtraDefaults()
     }
 
-    private func set(_ value: Any?, _ key: String) {
+    func set(_ value: Any?, _ key: String) {
         objectWillChange.send()
         d.set(value, forKey: key)
         onChange?()
@@ -144,11 +187,20 @@ final class Prefs: ObservableObject {
     var nameTemplate: String { get { d.string(forKey: "nameTemplate") ?? "" } set { set(newValue, "nameTemplate") } }
     var utcTime: Bool { get { d.bool(forKey: "utcTime") } set { set(newValue, "utcTime") } }
     var retinaSuffix: Bool { get { d.bool(forKey: "retinaSuffix") } set { set(newValue, "retinaSuffix") } }
+    /// Ask for a file name after each capture (Enter saves it, Esc keeps the default).
+    var askName: Bool { get { d.bool(forKey: "askName") } set { set(newValue, "askName") } }
     var windowShadow: Bool { get { d.bool(forKey: "windowShadow") } set { set(newValue, "windowShadow") } }
     var qaLeft: Bool { get { d.bool(forKey: "qaLeft") } set { set(newValue, "qaLeft") } }
     var qaCloseAfterDrag: Bool { get { d.bool(forKey: "qaCloseAfterDrag") } set { set(newValue, "qaCloseAfterDrag") } }
     /// Leave Finder's desktop icons out of screenshots; the wallpaper stays.
     var hideDesktopIcons: Bool { get { d.bool(forKey: "hideDesktopIcons") } set { set(newValue, "hideDesktopIcons") } }
+    var scaleTo1x: Bool { get { d.bool(forKey: "scaleTo1x") } set { set(newValue, "scaleTo1x") } }
+    var shotBorder: Bool { get { d.bool(forKey: "shotBorder") } set { set(newValue, "shotBorder") } }
+    var shotBackground: Bool { get { d.bool(forKey: "shotBackground") } set { set(newValue, "shotBackground") } }
+    var shotBackgroundPreset: Int { get { d.integer(forKey: "shotBackgroundPreset") } set { set(newValue, "shotBackgroundPreset") } }
+    var showCoordinates: Bool { get { d.bool(forKey: "showCoordinates") } set { set(newValue, "showCoordinates") } }
+    /// Keep the guide lines across the whole screen while dragging, not only before the drag starts.
+    var crosshairMode: Bool { get { d.bool(forKey: "crosshairMode") } set { set(newValue, "crosshairMode") } }
     var showMagnifier: Bool { get { d.bool(forKey: "showMagnifier") } set { set(newValue, "showMagnifier") } }
     /// Include the mouse cursor in screenshots (off by default, like CleanShot X).
     var captureCursor: Bool { get { d.bool(forKey: "captureCursor") } set { set(newValue, "captureCursor") } }
@@ -185,11 +237,30 @@ final class Prefs: ObservableObject {
         lastIssueRepo = repo
         issueRepos = ([repo] + issueRepoList.filter { $0 != repo }).prefix(10).joined(separator: ", ")
     }
+    // Annotate editor (CleanShot X parity).
+    var annotateAutoExpand: Bool { get { d.bool(forKey: "annotateAutoExpand") } set { set(newValue, "annotateAutoExpand") } }
+    var annotateAlwaysOnTop: Bool { get { d.bool(forKey: "annotateAlwaysOnTop") } set { set(newValue, "annotateAlwaysOnTop") } }
+    var annotateInverseArrow: Bool { get { d.bool(forKey: "annotateInverseArrow") } set { set(newValue, "annotateInverseArrow") } }
+    var annotateColorNames: Bool { get { d.bool(forKey: "annotateColorNames") } set { set(newValue, "annotateColorNames") } }
     var recordCursor: Bool { get { d.bool(forKey: "recordCursor") } set { set(newValue, "recordCursor") } }
     /// Retina resolution makes files about four times bigger; off matches CleanShot's "downscale" default.
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
+    /// "original", "4k", "1080p" or "720p". See `RecordingSize`.
+    var recordMaxResolution: String { get { d.string(forKey: "recordMaxResolution") ?? "original" } set { set(newValue, "recordMaxResolution") } }
+    /// Mic and Mac sound stay as two tracks in the MP4 instead of being mixed into one.
+    var recordSeparateTracks: Bool { get { d.bool(forKey: "recordSeparateTracks") } set { set(newValue, "recordSeparateTracks") } }
+    var recordMono: Bool { get { d.bool(forKey: "recordMono") } set { set(newValue, "recordMono") } }
+    var recordCamera: Bool { get { d.bool(forKey: "recordCamera") } set { set(newValue, "recordCamera") } }
+    /// Dim the screen outside the recorded area.
+    var recordDim: Bool { get { d.bool(forKey: "recordDim") } set { set(newValue, "recordDim") } }
     var recordFPS: Int { get { d.integer(forKey: "recordFPS") } set { set(newValue, "recordFPS") } }
 
+    var qaTop: Bool { get { d.bool(forKey: "qaTop") } set { set(newValue, "qaTop") } }
+    /// Show the cards on the screen where the cursor is, not always on the main screen.
+    var qaActiveScreen: Bool { get { d.bool(forKey: "qaActiveScreen") } set { set(newValue, "qaActiveScreen") } }
+    /// Card size factor, 1.0 is the default width.
+    var qaScale: Double { get { QuickAccessLayout.clampedScale(d.double(forKey: "qaScale")) } set { set(newValue, "qaScale") } }
+    var qaCloseAfterSend: Bool { get { d.bool(forKey: "qaCloseAfterSend") } set { set(newValue, "qaCloseAfterSend") } }
     /// Seconds before a Quick Access card closes by itself; 0 means never.
     var qaAutoClose: Int { get { d.integer(forKey: "qaAutoClose") } set { set(newValue, "qaAutoClose") } }
 
@@ -214,7 +285,7 @@ final class Prefs: ObservableObject {
                       "%H": two(c.hour), "%M": two(c.minute), "%S": two(c.second)]
         for (k, v) in tokens { name = name.replacingOccurrences(of: k, with: v) }
         name = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: ".")
-        return name + (retina && retinaSuffix ? "@2x" : "") + "." + (ext ?? (format == "jpg" ? "jpg" : "png"))
+        return name + (retina && retinaSuffix ? "@2x" : "") + "." + (ext ?? imageFormat.rawValue)
     }
 
     // MARK: Import from CleanShot X
@@ -229,7 +300,6 @@ final class Prefs: ObservableObject {
         var done: [String] = []
         if let path = cs.string(forKey: "exportPath") { saveFolder = URL(fileURLWithPath: path); done.append("folder") }
         if let parts = cs.array(forKey: "mediaNameTemplate") as? [String] { nameTemplate = parts.joined(); done.append("file name") }
-        if let f = cs.string(forKey: "screenshotFormat") { format = f == "jpg" || f == "jpeg" ? "jpg" : "png" }
         if cs.object(forKey: "useUTCTimezoneInFilename") != nil { utcTime = cs.bool(forKey: "useUTCTimezoneInFilename") }
         if cs.object(forKey: "add2xRetinaSuffix") != nil { retinaSuffix = cs.bool(forKey: "add2xRetinaSuffix") }
         if cs.object(forKey: "playSounds") != nil { playSounds = cs.bool(forKey: "playSounds"); done.append("sounds") }
@@ -246,6 +316,7 @@ final class Prefs: ObservableObject {
             afterSave = actions.contains(2)
             done.append("after-capture actions")
         }
+        done += importExtraFromCleanShot(cs)
         if includeShortcuts {
             let map: [(String, HotKeyAction)] = [("LAVAtakeArea", .area), ("LAVAtakeWindow", .window),
                                                  ("LAVAtakeFullscreen", .fullscreen), ("LAVAtakeOCR", .ocr)]

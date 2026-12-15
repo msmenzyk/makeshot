@@ -35,6 +35,8 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>MakeShot shows your camera in a bubble on screen when you turn on the camera for screen recordings.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>MakeShot records your voice in screen recordings when you turn on the microphone.</string>
     <key>NSScreenCaptureUsageDescription</key>

@@ -5,6 +5,7 @@ enum SelectMode { case area, window }
 struct Shot {
     let image: CGImage
     let scale: CGFloat // pixels per point, used to keep drag and pin sizes right
+    var skipsBackground = false // Shift held while capturing
     var pointSize: NSSize { NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale) }
 }
 
@@ -123,6 +124,7 @@ final class OverlayWindow: NSWindow {
         view.mode = mode
         view.allowWindowMode = allowWindowMode
         view.showsMagnifier = Prefs.shared.showMagnifier
+        view.showsCoordinates = Prefs.shared.showCoordinates
         view.windows = windows
         view.owner = self
         contentView = view
@@ -146,6 +148,7 @@ final class OverlayView: NSView {
     var current: NSPoint?
     var mouse: NSPoint? // internal for tests
     var showsMagnifier = true
+    var showsCoordinates = false
     private var tracking: NSTrackingArea?
 
     override var acceptsFirstResponder: Bool { true }
@@ -199,7 +202,7 @@ final class OverlayView: NSView {
             ctx.fill(bounds)
         }
 
-        if mode == .area, selection == nil, let m = mouse {
+        if mode == .area, selection == nil || Prefs.shared.crosshairMode, let m = mouse {
             // Thin guides make it easier to start the drag on a pixel edge.
             ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.5).cgColor)
             ctx.setLineWidth(1 / scale)
@@ -208,6 +211,10 @@ final class OverlayView: NSView {
         }
 
         if mode == .area, showsMagnifier, let m = mouse { drawMagnifier(at: m, ctx: ctx) }
+        if mode == .area, showsCoordinates, selection == nil, !showsMagnifier, let m = mouse {
+            drawPill(ShotProcessor.coordinateLabel(x: Int(m.x * scale), y: Int((bounds.height - m.y) * scale)),
+                     at: NSPoint(x: min(m.x + 16, bounds.width - 90), y: max(m.y - 32, 8)), centered: false)
+        }
 
         if allowWindowMode {
             let verb = picksRect ? "to record" : "to select"
@@ -217,7 +224,10 @@ final class OverlayView: NSView {
     }
 
     private func drawSizeLabel(for r: NSRect) {
-        let text = "\(Int(r.width * scale)) × \(Int(r.height * scale))"
+        let size = (Int(r.width * scale), Int(r.height * scale))
+        let text = showsCoordinates
+            ? ShotProcessor.coordinateLabel(x: Int(r.minX * scale), y: Int((bounds.height - r.maxY) * scale), size: size)
+            : "\(size.0) × \(size.1)"
         var p = NSPoint(x: r.maxX + 8, y: r.minY - 30)
         if p.y < 8 { p.y = r.minY + 8 }
         if p.x > bounds.width - 120 { p.x = r.maxX - 120 }
@@ -321,21 +331,31 @@ final class OverlayView: NSView {
             }
             owner?.onAreaChosen?(r)
             if picksRect { owner?.onPick?(r); return }
-            owner?.onFinish?(cropFrozen(r))
+            var shot = cropFrozen(r)
+            shot?.skipsBackground = event.modifierFlags.contains(.shift)
+            owner?.onFinish?(shot)
         case .window:
             guard let w = hoveredWindow else { return }
             if picksRect { owner?.onPick?(w.rect); return }
             let s = scale, shadow = Prefs.shared.windowShadow, cursor = Prefs.shared.captureCursor
+            let transparent = event.modifierFlags.contains(.shift) // Shift: no wallpaper behind the window
+            let windowScreen = owner?.screen
             let finish = owner?.onFinish
+            let skip = event.modifierFlags.contains(.shift)
             // Taken now: an open menu closes as soon as MakeShot becomes active.
             let fallback = cropFrozen(w.rect)
             owner?.orderOut(nil)
             Task { @MainActor in
                 if let img = try? await Capture.window(id: w.id, scale: s, shadow: shadow, cursor: cursor) {
-                    finish?(Shot(image: img, scale: s))
+                    let composed = Wallpaper.compose(window: img, scale: s, settings: WallpaperSettings.load(), transparent: transparent, screen: windowScreen)
+                    var shot = Shot(image: composed, scale: s)
+                    shot.skipsBackground = skip
+                    finish?(shot)
                 } else {
                     NSLog("MakeShot: live window capture failed, using the frozen screen")
-                    finish?(fallback)
+                    var shot = fallback
+                    shot?.skipsBackground = skip
+                    finish?(shot)
                 }
             }
         }

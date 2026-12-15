@@ -9,14 +9,20 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 ## Features
 
 - Capture an area, a window (with shadow) or the full screen. The area overlay freezes the screen; Space switches to window mode. Open menus can be captured too.
+- Wallpaper (desktop, colour, gradient or image) behind window screenshots, with padding, a shadow toggle and Shift for a transparent background. The same wallpaper covers the desktop when icons are hidden. Crosshair mode and a magnifier help to pick pixels.
 - Screen recording of an area or a window to MP4, with a red frame around it and a stop button with a timer in the menu bar. One click turns it into a GIF.
 - OCR: select an area and the text (Polish and English) goes to the clipboard.
+- Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder. Settings: corner, active screen, size, close after Slack send; shortcuts to save all, close all and hide overlays.
 - Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder.
+- Video editor for recordings (scissors button on the card, or `makeshot://edit-video?path=/absolute/file.mp4`): preview, timeline with thumbnails, split (⌘B), delete a segment, zoom (⌘= ⌘- ⇧Z), frame stepping with the arrow keys, export the video (⌘E) or the current frame (⇧⌘E). Tools: V select, B cut. Turn on "Open video editor after recording" in Settings → General to open it after every recording.
 - Send a screenshot or recording to a Slack channel or person: pick the workspace, the channel and send. Works with several workspaces (Settings → Slack; tokens stay in your Keychain).
 - Share menu (AirDrop, Mail, Messages, Notes).
 - Pin a screenshot above all windows.
-- Annotate editor: select, move and resize shapes; arrow, line, rectangle, ellipse, pencil, text, counter, highlighter, pixelate or blur, spotlight, crop, and a gradient background with padding. Undo and redo, zoom, drag out. Opens any image file too.
+- Screenshot output options: scale Retina shots to 1x, add a 1 px border, add a gradient background to every capture (hold Shift to skip it), and show x, y coordinates while selecting.
+- Annotate editor: select, move and resize shapes; arrow, line, rectangle (and a filled one on F), ellipse, pencil, text, counter, highlighter, pixelate or blur, spotlight, crop, and a gradient background with padding. Undo and redo, zoom, drag out, copy and paste shapes (⌘C, ⌘V, ⌘D), = and - for size, print with ⌘P. Add a second screenshot or an image file as a movable layer (⇧⌘I, ⌘I). Five arrow styles and solid, dashed or dotted lines. A bottom bar with zoom, Drag Me, Share, Pin and Copy. Settings: expand the canvas for shapes outside the image, keep the window on top, inverse arrow direction (⌥ flips it), colour names. Opens any image file too.
 - Settings for the folder, file name, after-capture actions and shortcuts, with an import of your CleanShot X settings.
+- Optional "Ask for name after every capture" (Settings → General): a small panel asks for the file name. Enter saves it, Esc keeps the default. There is also an option to add @2x to Retina file names.
+- Settings with the same sections as CleanShot X: an After Capture table for screenshots and recordings, PNG, JPEG or HEIC, sRGB conversion, self-timer, GIF options, Annotate and Advanced tabs (clipboard mode, history length, OCR language, pinned shots) and a check for updates. The import reads the matching CleanShot X values. Not included: freeze screen off, update wallpaper when switching Spaces and WebP output (macOS cannot write WebP).
 - Opens at login.
 
 ## Shortcuts
@@ -38,7 +44,7 @@ Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screen
 
 ## Links for scripts and agents
 
-`makeshot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings` and `annotate?path=/absolute/file.png`. Try `open makeshot://capture-area` in Terminal. MakeShot asks once before it accepts links (Settings → General).
+`makeshot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings`, `annotate?path=/absolute/file.png` and `edit-video?path=/absolute/file.mp4`. Try `open makeshot://capture-area` in Terminal. MakeShot asks once before it accepts links (Settings → General).
 
 ## AI agents (MCP)
 

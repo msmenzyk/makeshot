@@ -11,13 +11,15 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     private let canvas: AnnotateCanvas
     private let scroll = NSScrollView()
     private let bar = StyleBar()
+    private let actionBar = NSView()
+    private let zoomMenu = NSPopUpButton(frame: .zero, pullsDown: true)
     private var toolControl: NSSegmentedControl!
     private var undoButton: NSButton!
     private var redoButton: NSButton!
     private var finishing = false
 
     // Tools shown in the toolbar, in order. Background sits apart at the end.
-    private let tools: [Tool] = [.select, .arrow, .line, .rect, .ellipse, .pencil, .text, .counter,
+    private let tools: [Tool] = [.select, .arrow, .line, .rect, .filledRect, .ellipse, .pencil, .text, .counter,
                                  .highlight, .pixelate, .spotlight, .crop, .background]
 
     static func open(_ shot: Shot, onDone: @escaping (Shot) -> Void) {
@@ -36,7 +38,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
 
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
         let vf = screen.visibleFrame
-        let chrome: CGFloat = 52 + 48 // toolbar and style bar
+        let chrome: CGFloat = 52 + 48 + 40 // toolbar, style bar and action bar
         let fit = min(1, vf.width * 0.85 / shot.pointSize.width, (vf.height * 0.85 - chrome) / shot.pointSize.height)
         let w = max(1120, shot.pointSize.width * fit + 80), h = max(560, shot.pointSize.height * fit + chrome + 80)
         let window = NSWindow(contentRect: NSRect(x: vf.midX - w / 2, y: vf.midY - h / 2, width: min(w, vf.width), height: min(h, vf.height)),
@@ -46,13 +48,15 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         window.titleVisibility = .hidden
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
+        if Prefs.shared.annotateAlwaysOnTop { window.level = .floating }
         window.minSize = NSSize(width: 1060, height: 420)
         super.init(window: window)
         window.delegate = self
         canvas.delegate = self
         buildToolbar(window)
         buildContent(window)
-        select(tool: .arrow)
+        let prefs = Prefs.shared
+        select(tool: prefs.annotateRememberBackground && prefs.annotateBackgroundOpen ? .background : .arrow)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -82,6 +86,8 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         bar.owner = self
         root.addSubview(scroll)
         root.addSubview(bar)
+        buildActionBar()
+        root.addSubview(actionBar)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
             scroll.leadingAnchor.constraint(equalTo: root.leadingAnchor),
@@ -89,10 +95,73 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
             scroll.bottomAnchor.constraint(equalTo: bar.topAnchor),
             bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-            bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            bar.bottomAnchor.constraint(equalTo: actionBar.topAnchor),
             bar.heightAnchor.constraint(equalToConstant: barHeight),
+            actionBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            actionBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            actionBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            actionBar.heightAnchor.constraint(equalToConstant: 40),
         ])
         window.contentView = root
+    }
+
+    /// Bottom row like CleanShot X: zoom menu on the left, the drag handle in the middle, Share, Pin and Copy on the right.
+    private func buildActionBar() {
+        actionBar.translatesAutoresizingMaskIntoConstraints = false
+        zoomMenu.addItem(withTitle: "100%")
+        for t in ["Fit", "25%", "50%", "100%", "200%", "400%"] { zoomMenu.menu?.addItem(withTitle: t, action: #selector(zoomPicked(_:)), keyEquivalent: "").target = self }
+        zoomMenu.bezelStyle = .texturedRounded
+        zoomMenu.toolTip = "Zoom"
+
+        let drag = DragOutView { [weak self] in self?.exportFile() }
+        drag.toolTip = "Drag the result into any app"
+        let dragLabel = NSTextField(labelWithString: "Drag Me")
+        dragLabel.textColor = .secondaryLabelColor
+        dragLabel.font = .systemFont(ofSize: 12)
+        let dragMe = NSStackView(views: [drag, dragLabel])
+        dragMe.spacing = 2
+
+        let share = iconButton("square.and.arrow.up", tip: "Share") {}
+        (share as? ActionButton)?.onClickWithSender = { [weak self] sender in
+            guard let url = self?.exportFile() else { return }
+            NSSharingServicePicker(items: [url]).show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
+        }
+        let pin = iconButton("pin", tip: "Pin to the screen") { [weak self] in
+            guard let r = self?.result() else { return }
+            PinWindow.pin(r)
+        }
+        let copy = textButton("Copy") { [weak self] in self?.copyResult() }
+        let right = NSStackView(views: [share, pin, copy])
+        right.spacing = 8
+
+        let line = NSBox()
+        line.boxType = .separator
+        for v in [zoomMenu, dragMe, right, line] {
+            v.translatesAutoresizingMaskIntoConstraints = false
+            actionBar.addSubview(v)
+        }
+        NSLayoutConstraint.activate([
+            zoomMenu.leadingAnchor.constraint(equalTo: actionBar.leadingAnchor, constant: 14),
+            zoomMenu.centerYAnchor.constraint(equalTo: actionBar.centerYAnchor),
+            dragMe.centerXAnchor.constraint(equalTo: actionBar.centerXAnchor),
+            dragMe.centerYAnchor.constraint(equalTo: actionBar.centerYAnchor),
+            right.trailingAnchor.constraint(equalTo: actionBar.trailingAnchor, constant: -14),
+            right.centerYAnchor.constraint(equalTo: actionBar.centerYAnchor),
+            line.topAnchor.constraint(equalTo: actionBar.topAnchor),
+            line.leadingAnchor.constraint(equalTo: actionBar.leadingAnchor),
+            line.trailingAnchor.constraint(equalTo: actionBar.trailingAnchor),
+        ])
+    }
+
+    @objc private func zoomPicked(_ sender: NSMenuItem) {
+        switch sender.title {
+        case "Fit": zoomToFit()
+        default:
+            guard let pct = Double(sender.title.dropLast()) else { return }
+            let doc = canvas.frame.size
+            scroll.setMagnification(pct / 100, centeredAt: NSPoint(x: doc.width / 2, y: doc.height / 2))
+            refreshZoomLabel()
+        }
     }
 
     // MARK: Toolbar
@@ -113,7 +182,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [Item.undo, .flexibleSpace, Item.tools, .flexibleSpace, Item.drag, Item.actions]
+        [Item.undo, .flexibleSpace, Item.tools, .flexibleSpace, Item.actions]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -138,19 +207,11 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
             undoButton = iconButton("arrow.uturn.backward", tip: "Undo  ⌘Z") { [weak self] in self?.canvas.undo() }
             redoButton = iconButton("arrow.uturn.forward", tip: "Redo  ⇧⌘Z") { [weak self] in self?.canvas.redo() }
             let redact = iconButton("eye.slash", tip: "Redact emails, keys and numbers with black boxes") { [weak self] in self?.redact() }
-            item.view = NSStackView(views: [undoButton, redoButton, redact])
-        case Item.drag:
-            let d = DragOutView { [weak self] in self?.exportFile() }
-            d.toolTip = "Drag the result into any app"
-            item.view = d
+            let addShot = iconButton("camera.viewfinder", tip: "Add New Screenshot  ⇧⌘I") { [weak self] in self?.canvasRequestsAddCapture() }
+            let addFile = iconButton("photo.badge.plus", tip: "Add Screenshot From File  ⌘I") { [weak self] in self?.canvasRequestsAddFile() }
+            item.view = NSStackView(views: [undoButton, redoButton, redact, addShot, addFile])
         case Item.actions:
-            let copy = textButton("Copy") { [weak self] in self?.copyResult() }
             let save = textButton("Save as…") { [weak self] in self?.saveAs() }
-            let share = iconButton("square.and.arrow.up", tip: "Share") {}
-            (share as? ActionButton)?.onClickWithSender = { [weak self] sender in
-                guard let url = self?.exportFile() else { return }
-                NSSharingServicePicker(items: [url]).show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
-            }
             let done = textButton("Done") { [weak self] in self?.finish() }
             done.bezelColor = .controlAccentColor
             done.toolTip = "Save and close  ↩"
@@ -158,7 +219,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
                 guard let self, let url = self.exportFile() else { return }
                 SlackSendWindow.show(file: url)
             }
-            item.view = NSStackView(views: [share, slack, copy, save, done])
+            item.view = NSStackView(views: [slack, save, done])
             item.visibilityPriority = .user
         default:
             return nil
@@ -182,7 +243,9 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     }
 
     @objc private func toolClicked() {
-        select(tool: tools[toolControl.selectedSegment])
+        let tool = tools[toolControl.selectedSegment]
+        if Prefs.shared.annotateRememberBackground { Prefs.shared.annotateBackgroundOpen = tool == .background }
+        select(tool: tool)
     }
 
     func select(tool: Tool) {
@@ -226,7 +289,9 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     }
 
     func refreshZoomLabel() {
-        bar.zoomLabel.stringValue = "\(Int((scroll.magnification * 100).rounded()))%"
+        let title = "\(Int((scroll.magnification * 100).rounded()))%"
+        bar.zoomLabel.stringValue = title
+        zoomMenu.item(at: 0)?.title = title
         canvas.needsDisplay = true
     }
 
@@ -234,7 +299,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
 
     private func result() -> Shot? {
         canvas.commitText()
-        guard let img = Renderer.export(shot.image, state: canvas.state, scale: shot.scale) else { return nil }
+        guard let img = Renderer.export(shot.image, state: canvas.state, scale: shot.scale, autoExpand: canvas.autoExpand) else { return nil }
         return Shot(image: img, scale: shot.scale)
     }
 
@@ -312,6 +377,49 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     func canvasRequestsTool(_ tool: Tool) { select(tool: tool) }
     func canvasRequestsDone() { finish() }
     func canvasRequestsCopy() { copyResult() }
+    func canvasRequestsPrint() {
+        guard let window, let r = result() else { return }
+        let size = NSSize(width: CGFloat(r.image.width) / r.scale, height: CGFloat(r.image.height) / r.scale)
+        let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+        view.image = NSImage(cgImage: r.image, size: size)
+        let op = NSPrintOperation(view: view)
+        op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    func canvasRequestsAddCapture() {
+        guard let window else { return }
+        // Hide the editor so it is not in the picture, then bring it back with the new shot.
+        window.orderOut(nil)
+        SelectionController.start(mode: .area) { [weak self] picked in
+            guard let self, let window = self.window else { return }
+            Focus.take()
+            window.makeKeyAndOrderFront(nil)
+            window.makeFirstResponder(self.canvas)
+            if let picked { self.canvas.addImage(picked) }
+        }
+    }
+
+    func canvasRequestsAddFile() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                      let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+                    Toast.show("Can't open \(url.lastPathComponent)")
+                    return
+                }
+                // Treat file pixels like the pixels of the image being edited.
+                self.canvas.addImage(Shot(image: img, scale: self.shot.scale))
+                self.window?.makeFirstResponder(self.canvas)
+            }
+        }
+    }
+
     func canvasRequestsClose() { window?.performClose(nil) }
 
     func canvasRequestsZoom(_ command: String) {
@@ -426,6 +534,9 @@ final class StyleBar: NSView {
     private let fillControl = NSSegmentedControl(labels: ["Outline", "Filled"], trackingMode: .selectOne, target: nil, action: nil)
     private let textStyleControl = NSSegmentedControl(labels: ["Outline", "Box", "Plain"], trackingMode: .selectOne, target: nil, action: nil)
     private let blurControl = NSSegmentedControl(labels: ["Pixelate", "Blur"], trackingMode: .selectOne, target: nil, action: nil)
+    private let colorName = NSTextField(labelWithString: "")
+    private let arrowPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let dashControl = NSSegmentedControl(labels: Palette.dashStyles, trackingMode: .selectOne, target: nil, action: nil)
     private let hint = NSTextField(labelWithString: "")
 
     private var colorGroup: NSStackView!
@@ -444,18 +555,26 @@ final class StyleBar: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
 
-        for c in Palette.colors {
+        for (i, c) in Palette.colors.enumerated() {
             let s = SwatchButton { [weak self] in self?.pickColor(c) }
             s.swatch = c
+            s.toolTip = Palette.names[i]
+            s.setAccessibilityLabel(Palette.names[i])
             swatches.append(s)
         }
         customColor.target = self
         customColor.action = #selector(customColorChanged)
         customColor.toolTip = "Custom colour"
-        colorGroup = NSStackView(views: swatches + [customColor])
+        colorName.textColor = .secondaryLabelColor
+        colorName.font = .systemFont(ofSize: 12)
+        colorGroup = NSStackView(views: swatches + [customColor, colorName])
         colorGroup.spacing = 4
 
-        for c in [sizeControl, fillControl, textStyleControl, blurControl] {
+        arrowPopup.addItems(withTitles: Palette.arrowStyles)
+        arrowPopup.target = self
+        arrowPopup.action = #selector(arrowChanged)
+        arrowPopup.toolTip = "Arrow style"
+        for c in [sizeControl, dashControl, fillControl, textStyleControl, blurControl] {
             c.target = self
             c.action = #selector(segmentChanged(_:))
             c.controlSize = .regular
@@ -495,21 +614,10 @@ final class StyleBar: NSView {
         hint.font = .systemFont(ofSize: 12)
         zoomLabel.textColor = .secondaryLabelColor
         zoomLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        let zoomOut = ActionButton { [weak self] in self?.owner?.zoomCommand("-") }
-        zoomOut.image = NSImage(systemSymbolName: "minus.magnifyingglass", accessibilityDescription: "Zoom out")
-        zoomOut.isBordered = false
-        let zoomIn = ActionButton { [weak self] in self?.owner?.zoomCommand("+") }
-        zoomIn.image = NSImage(systemSymbolName: "plus.magnifyingglass", accessibilityDescription: "Zoom in")
-        zoomIn.isBordered = false
-        let fit = ActionButton { [weak self] in self?.owner?.zoomCommand("0") }
-        fit.image = NSImage(systemSymbolName: "arrow.up.left.and.down.right.magnifyingglass", accessibilityDescription: "Fit")
-        fit.isBordered = false
-        fit.toolTip = "Fit  ⌘0"
-
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let stack = NSStackView(views: [colorGroup, sizeControl, fillControl, textStyleControl, blurControl, cropGroup, bgGroup, hint,
-                                        spacer, zoomOut, zoomLabel, zoomIn, fit])
+        let stack = NSStackView(views: [colorGroup, sizeControl, arrowPopup, dashControl, fillControl, textStyleControl, blurControl,
+                                        cropGroup, bgGroup, hint, spacer])
         stack.spacing = 14
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -546,13 +654,19 @@ final class StyleBar: NSView {
         colorGroup.isHidden = !ctx.usesColor
         sizeControl.isHidden = !ctx.usesSize
         fillControl.isHidden = !(ctx == .rect || ctx == .ellipse)
+        arrowPopup.isHidden = ctx != .arrow
+        dashControl.isHidden = ![.arrow, .line, .rect, .ellipse].contains(ctx) || (st.filled && (ctx == .rect || ctx == .ellipse))
         textStyleControl.isHidden = ctx != .text
         blurControl.isHidden = ctx != .pixelate
         cropGroup.isHidden = ctx != .crop
         bgGroup.isHidden = ctx != .background
 
         swatches.forEach { $0.isOn = $0.swatch == st.color }
+        colorName.isHidden = !Prefs.shared.annotateColorNames
+        colorName.stringValue = Palette.name(of: st.color)
         sizeControl.selectedSegment = st.size
+        arrowPopup.selectItem(at: st.arrow)
+        dashControl.selectedSegment = st.dash
         fillControl.selectedSegment = st.filled ? 1 : 0
         textStyleControl.selectedSegment = st.textStyle
         blurControl.selectedSegment = st.blur ? 1 : 0
@@ -585,9 +699,16 @@ final class StyleBar: NSView {
         switch sender {
         case sizeControl: canvas?.applyStyle(key: "size") { $0.size = i }
         case fillControl: canvas?.applyStyle(key: "fill") { $0.filled = i == 1 }
+        case dashControl: canvas?.applyStyle(key: "dash") { $0.dash = i }
         case textStyleControl: canvas?.applyStyle(key: "text") { $0.textStyle = i }
         default: canvas?.applyStyle(key: "blur") { $0.blur = i == 1 }
         }
+        refresh()
+    }
+
+    @objc private func arrowChanged() {
+        let i = arrowPopup.indexOfSelectedItem
+        canvas?.applyStyle(key: "arrow") { $0.arrow = i }
         refresh()
     }
 

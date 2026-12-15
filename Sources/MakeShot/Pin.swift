@@ -18,6 +18,20 @@ final class PinWindow: NSPanel {
         w.makeKeyAndOrderFront(nil)
     }
 
+    static var hasPins: Bool { !open.isEmpty }
+
+    /// Hides every pin when any is visible, otherwise shows them again. Returns true when pins are now visible.
+    @discardableResult
+    static func toggleVisibility() -> Bool {
+        let show = !open.contains { $0.isVisible }
+        for w in open { show ? w.orderFrontRegardless() : w.orderOut(nil) }
+        return show
+    }
+
+    static func closeAll() {
+        for w in open { w.closePin() }
+    }
+
     init(shot: Shot) {
         self.shot = shot
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!

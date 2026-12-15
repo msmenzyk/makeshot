@@ -21,25 +21,52 @@ final class QuickAccess {
             self.cards.removeAll { $0 === card }
             self.layout()
         }
+        if hidden { hidden = false; cards.forEach { $0.orderFrontRegardless() } }
         cards.insert(card, at: 0)
         layout()
         card.orderFrontRegardless()
         let seconds = Prefs.shared.qaAutoClose
         if seconds > 0 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak card] in card?.onClose?() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(seconds)) { [weak card] in card?.autoClose() }
         }
     }
 
+    private var hidden = false
+
     private func layout() {
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
-        let vf = screen.visibleFrame
-        var y = vf.minY + 16
-        for card in cards {
-            let size = card.frame.size
-            let x = Prefs.shared.qaLeft ? vf.minX + 16 : vf.maxX - size.width - 16
-            card.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true, animate: true)
-            y += size.height + 12
+        let screens = NSScreen.screens
+        let idx = QuickAccessLayout.screenIndex(frames: screens.map(\.frame), mouse: NSEvent.mouseLocation,
+                                                followCursor: Prefs.shared.qaActiveScreen)
+        let screen = screens.indices.contains(idx) ? screens[idx] : NSScreen.main!
+        let sizes = cards.map { $0.frame.size }
+        let origins = QuickAccessLayout.origins(sizes: sizes, in: screen.visibleFrame,
+                                                left: Prefs.shared.qaLeft, top: Prefs.shared.qaTop)
+        for (card, origin) in zip(cards, origins) {
+            card.setFrame(NSRect(origin: origin, size: card.frame.size), display: true, animate: true)
         }
+    }
+
+    var hasCards: Bool { !cards.isEmpty }
+
+    /// Hide or show all cards without closing them.
+    func toggleHidden() {
+        guard hasCards else { return }
+        hidden.toggle()
+        cards.forEach { hidden ? $0.orderOut(nil) : $0.orderFrontRegardless() }
+    }
+
+    func closeAll() {
+        for card in cards { card.orderOut(nil) }
+        cards.removeAll()
+        hidden = false
+    }
+
+    /// Saves every card to the save folder, then closes them.
+    func saveAll() {
+        guard hasCards else { return }
+        let saved = cards.filter { $0.saveToFolder() }.count
+        Toast.show(saved == cards.count ? "Saved \(saved)" : "Saved \(saved) of \(cards.count)")
+        closeAll()
     }
 }
 
@@ -70,10 +97,7 @@ final class QuickCard: NSPanel {
     }
 
     private static func size(for shot: Shot) -> NSSize {
-        let w: CGFloat = 288 // 20% bigger than the first version
-        let aspect = shot.pointSize.height / max(shot.pointSize.width, 1)
-        // Tall enough for the four action buttons in the middle.
-        return NSSize(width: w, height: max(132, min(240, w * aspect)))
+        QuickAccessLayout.cardSize(aspect: shot.pointSize.height / max(shot.pointSize.width, 1), scale: Prefs.shared.qaScale)
     }
 
     override var canBecomeKey: Bool { true }
@@ -85,6 +109,14 @@ final class QuickCard: NSPanel {
         return file
     }
 
+    /// Timer ended: with "Save and close" a card that is not saved yet is written to the folder first.
+    func autoClose() {
+        if Prefs.shared.qaAutoCloseAction == .saveAndClose, !isVideo, file == nil {
+            if let saved = Output.save(shot) { file = saved; Toast.show("Saved \(saved.lastPathComponent)") }
+        }
+        onClose?()
+    }
+
     func copy() {
         if isVideo, let file {
             // Apps like Slack and Finder take the file itself from the clipboard.
@@ -92,7 +124,7 @@ final class QuickCard: NSPanel {
             NSPasteboard.general.writeObjects([file as NSURL])
             Toast.show("Copied video file")
         } else {
-            Output.copy(shot)
+            Output.copy(shot, file: file, mode: Prefs.shared.copyMode)
             Toast.show("Copied")
         }
         onClose?()
@@ -112,18 +144,29 @@ final class QuickCard: NSPanel {
             return
         }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.png, .jpeg]
+        panel.allowedContentTypes = [.png, .jpeg, .heic]
         panel.nameFieldStringValue = file?.lastPathComponent ?? Output.fileName(for: shot)
         panel.directoryURL = Output.folder
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if Output.save(shot, to: url) != nil { Toast.show("Saved"); onClose?() }
     }
 
+    /// Writes the card to the save folder. Returns false when it failed.
+    func saveToFolder() -> Bool {
+        if isVideo, let file {
+            let target = Output.uniqueURL(Output.folder.appendingPathComponent(file.lastPathComponent))
+            return (try? FileManager.default.copyItem(at: file, to: target)) != nil
+        }
+        return Output.save(shot) != nil
+    }
+
     func pin() { PinWindow.pin(shot); onClose?() }
 
     func sendToSlack() {
         guard let url = fileForDrag() else { return }
-        SlackSendWindow.show(file: url) { [weak self] in self?.onClose?() }
+        SlackSendWindow.show(file: url) { [weak self] in
+            if Prefs.shared.qaCloseAfterSend { self?.onClose?() }
+        }
     }
 
     /// Classic macOS share menu (AirDrop, Mail, Messages, Notes and apps with a share extension).
@@ -138,7 +181,7 @@ final class QuickCard: NSPanel {
         Toast.show("Making GIF…")
         let poster = shot
         Task { @MainActor in
-            if let gif = await VideoTools.gif(from: file) {
+            if let gif = await VideoTools.gif(from: file, settings: Prefs.shared.gifSettings) {
                 if Prefs.shared.keepHistory { History.shared.add(gif, video: true) }
                 QuickAccess.shared.show(poster, file: gif, video: true)
                 Toast.show("GIF ready")
@@ -153,7 +196,7 @@ final class QuickCard: NSPanel {
     }
 
     func annotate() {
-        if isVideo { open(); return }
+        if isVideo, let file { VideoEditorController.open(file); return }
         Annotator.open(shot) { [weak self] edited in
             guard let self else { return }
             self.shot = edited
@@ -197,7 +240,7 @@ final class CardView: NSView, NSDraggingSource {
             : makeButton("pin.fill", tip: "Pin") { [weak self] in self?.card?.pin() }
         pin.frame = NSRect(x: frame.width - d - m, y: frame.height - d - m, width: d, height: d)
         let edit = video
-            ? makeButton("play.fill", tip: "Play") { [weak self] in self?.card?.open() }
+            ? makeButton("scissors", tip: "Edit video") { [weak self] in self?.card?.annotate() }
             : makeButton("pencil.tip", tip: "Annotate") { [weak self] in self?.card?.annotate() }
         edit.frame = NSRect(x: frame.width - d - m, y: m, width: d, height: d)
         let finder = makeButton("folder.fill", tip: "Show in Finder") { [weak self] in self?.card?.showInFinder() }

@@ -9,6 +9,7 @@ enum URLCommands {
     enum Command: Equatable {
         case action(HotKeyAction)
         case annotate(URL)
+        case editVideo(URL)
         case settings
     }
 
@@ -32,10 +33,23 @@ enum URLCommands {
         case "all-in-one": return .action(.allInOne)
         case "capture-agent", "agent": return .action(.agent)
         case "capture-scrolling", "scrolling": return .action(.scrolling)
+        case "restore-last", "restore-last-capture": return .action(.restoreLast)
+        case "history", "open-history": return .action(.openHistory)
+        case "toggle-pins": return .action(.togglePins)
+        case "close-pins": return .action(.closePins)
+        case "pin-last": return .action(.pinLast)
+        case "pin-image": return .action(.pinImage)
+        case "capture-area-copy": return .action(.copyArea)
+        case "capture-area-save": return .action(.saveArea)
+        case "capture-area-annotate": return .action(.annotateArea)
+        case "capture-area-pin": return .action(.pinArea)
         case "settings": return .settings
         case "annotate":
             guard let path = query.first(where: { $0.name == "path" })?.value, path.hasPrefix("/") else { return nil }
             return .annotate(URL(fileURLWithPath: path))
+        case "edit-video":
+            guard let path = query.first(where: { $0.name == "path" })?.value, path.hasPrefix("/") else { return nil }
+            return .editVideo(URL(fileURLWithPath: path))
         default: return nil
         }
     }
@@ -70,6 +84,7 @@ enum URLCommands {
         case let .action(a): a.title.lowercased()
         // The file name comes from the link, so it stays out of the prompt.
         case .annotate: "open an image in the editor"
+        case .editVideo: "open a video in the editor"
         case .settings: "open Settings"
         }
     }

@@ -11,6 +11,7 @@ final class RecordingController: ObservableObject {
     private var barPanel: NSPanel?
     private var area: (screen: NSScreen, rect: CGRect)?
     private var overlay: RecordingOverlay?
+    private var camera: CameraBubble?
 
     /// Time recorded so far, without pauses.
     private var recordedBefore: TimeInterval = 0
@@ -37,9 +38,19 @@ final class RecordingController: ObservableObject {
 
     func pickAndStart() {
         guard !isRecording else { return }
+        // Remembered area: reuse it, unless ⌥ is held to pick a new one.
+        if Prefs.shared.recRememberSelection, !NSEvent.modifierFlags.contains(.option), let last = Prefs.shared.rememberedArea,
+           let screen = NSScreen.screens.first(where: { Capture.displayID(of: $0) == last.display }),
+           let rect = last.clamped(to: screen.frame.size) {
+            area = (screen, rect)
+            showFrame(screen: screen, rect: rect)
+            showConfirm(screen: screen, rect: rect)
+            return
+        }
         SelectionController.pickRect { [weak self] result in
             guard let self, let (screen, rect) = result, rect.width >= 8, rect.height >= 8 else { return }
             self.area = (screen, rect)
+            Prefs.shared.rememberedArea = RememberedArea(display: Capture.displayID(of: screen), rect: rect)
             // The mask shows what will be recorded; nothing starts until the user confirms.
             self.showFrame(screen: screen, rect: rect)
             self.showConfirm(screen: screen, rect: rect)
@@ -101,22 +112,29 @@ final class RecordingController: ObservableObject {
     private func start() {
         guard let (screen, rect) = area else { return }
         let prefs = Prefs.shared
-        let url = Output.uniqueURL(Output.folder.appendingPathComponent(prefs.fileName(retina: false, ext: "mp4")))
-        try? FileManager.default.createDirectory(at: Output.folder, withIntermediateDirectories: true)
+        let url = prefs.recordingURL()
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let rec = Recorder(url: url)
         recorder = rec
         if frameWindow == nil { showFrame(screen: screen, rect: rect) }
         let options = Recorder.Options(cursor: prefs.recordCursor, fullResolution: prefs.recordFullResolution, fps: prefs.recordFPS,
-                                       systemAudio: prefs.recordSystemAudio, microphone: prefs.recordMicrophone)
+                                       systemAudio: prefs.recordSystemAudio, microphone: prefs.recordMicrophone,
+                                       maxResolution: RecordingSize.Limit(rawValue: prefs.recordMaxResolution) ?? .original,
+                                       mono: prefs.recordMono, separateTracks: prefs.recordSeparateTracks)
         let displayID = Capture.displayID(of: screen)
         let scale = screen.backingScaleFactor
         var include: [CGWindowID] = []
         if prefs.recordHighlightClicks || prefs.recordShowKeystrokes {
             let o = RecordingOverlay(screen: screen, clicks: prefs.recordHighlightClicks, keystrokes: prefs.recordShowKeystrokes,
-                                     allKeys: prefs.recordShowAllKeys)
+                                     allKeys: prefs.recordShowAllKeys, look: prefs.overlayLook)
             o.start()
             overlay = o
             include = [o.windowID]
+        }
+        if prefs.recordCamera, let bubble = CameraBubble.make(screen: screen, near: globalRect(screen, rect)) {
+            bubble.show()
+            camera = bubble
+            include.append(bubble.windowID)
         }
         Task { @MainActor in
             // Give the overlay window a moment to show up in ScreenCaptureKit's window list.
@@ -132,7 +150,8 @@ final class RecordingController: ObservableObject {
             self.runningSince = Date()
             self.isPaused = false
             self.startClock()
-            self.showBar(screen: screen, rect: rect)
+            // Without the bar, stop with the shortcut or the red button in the menu bar.
+            if prefs.recShowControls { self.showBar(screen: screen, rect: rect) }
             self.onStateChange?(true)
             if prefs.playSounds { NSSound(named: "Tink")?.play() }
         }
@@ -146,8 +165,17 @@ final class RecordingController: ObservableObject {
                 Toast.show("Mixing audio…")
                 if !(await VideoTools.mixAudioTracks(url)) { Toast.show("Audio mixing failed, the file keeps two audio tracks") }
             }
-            if Prefs.shared.keepHistory { History.shared.add(url, video: true) }
-            if let poster = await VideoTools.thumbnail(url) {
+            let prefs = Prefs.shared
+            if prefs.keepHistory { History.shared.add(url, video: true) }
+            if prefs.recCopy {
+                // Apps like Slack and Finder take the file itself from the clipboard.
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([url as NSURL])
+            }
+            if prefs.recOpenEditor { VideoEditorController.open(url) }
+            if !prefs.recQuickAccess {
+                Toast.show(prefs.recSave ? "Saved \(url.lastPathComponent)" : "Recording finished")
+            } else if let poster = await VideoTools.thumbnail(url) {
                 QuickAccess.shared.showVideo(url, poster: Shot(image: poster, scale: 2))
             } else {
                 Toast.show("Saved \(url.lastPathComponent)")
@@ -241,6 +269,7 @@ final class RecordingController: ObservableObject {
         w.hasShadow = false
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let mask = MaskView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        mask.dim = Prefs.shared.recordDim
         let g = globalRect(screen, rect)
         mask.hole = g.offsetBy(dx: -screen.frame.minX, dy: -screen.frame.minY)
         w.contentView = mask
@@ -280,6 +309,8 @@ final class RecordingController: ObservableObject {
     private func hideChrome() {
         overlay?.stop()
         overlay = nil
+        camera?.close()
+        camera = nil
         frameWindow?.orderOut(nil)
         frameWindow = nil
         barPanel?.orderOut(nil)
@@ -354,13 +385,16 @@ private struct BarIcon: View {
 /// Dimmed screen with the recorded area left clear and a dashed red edge around it.
 final class MaskView: NSView {
     var hole: NSRect = .zero { didSet { needsDisplay = true } }
+    var dim = true
 
     override func draw(_ dirtyRect: NSRect) {
         let dim = NSBezierPath(rect: bounds)
         dim.append(NSBezierPath(rect: hole))
         dim.windingRule = .evenOdd
-        NSColor.black.withAlphaComponent(0.5).setFill()
-        dim.fill()
+        if self.dim {
+            NSColor.black.withAlphaComponent(0.5).setFill()
+            dim.fill()
+        }
         let edge = NSBezierPath(rect: hole.insetBy(dx: -1.5, dy: -1.5))
         edge.lineWidth = 2
         edge.setLineDash([6, 4], count: 2, phase: 0)
