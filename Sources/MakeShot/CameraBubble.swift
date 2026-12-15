@@ -1,5 +1,5 @@
 import AppKit
-import AVFoundation
+@preconcurrency import AVFoundation
 
 /// A round, draggable webcam bubble. It is a normal window on screen, so the recording picks it up.
 @MainActor
