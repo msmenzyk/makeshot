@@ -54,7 +54,17 @@ struct KeyCombo: Codable, Equatable {
 enum HotKeyAction: String, CaseIterable, Identifiable {
     case area, window, fullscreen, ocr, record, previousArea, timer, allInOne, agent, scrolling
     case qaSaveAll, qaCloseAll, qaToggle
+    case restoreLast, openHistory, togglePins, closePins, pinLast, pinImage, copyArea, saveArea, annotateArea, pinArea
     var id: String { rawValue }
+
+    /// Extra actions: no default key, and they sit in the "More Actions" menu.
+    var isExtra: Bool {
+        switch self {
+        case .restoreLast, .openHistory, .togglePins, .closePins, .pinLast, .pinImage,
+             .copyArea, .saveArea, .annotateArea, .pinArea: true
+        default: false
+        }
+    }
 
     var title: String {
         switch self {
@@ -71,6 +81,16 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .qaSaveAll: "Save All Overlays"
         case .qaCloseAll: "Close All Overlays"
         case .qaToggle: "Hide or Show Overlays"
+        case .restoreLast: "Restore Last Capture"
+        case .openHistory: "Open Capture History"
+        case .togglePins: "Toggle Pins Visibility"
+        case .closePins: "Close All Pins"
+        case .pinLast: "Pin Last Screenshot"
+        case .pinImage: "Choose and Pin an Image…"
+        case .copyArea: "Capture Area & Copy to Clipboard"
+        case .saveArea: "Capture Area & Save"
+        case .annotateArea: "Capture Area & Annotate"
+        case .pinArea: "Capture Area & Pin"
         }
     }
 
@@ -89,6 +109,16 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .qaSaveAll: "square.and.arrow.down.on.square"
         case .qaCloseAll: "xmark.square"
         case .qaToggle: "eye.slash"
+        case .restoreLast: "arrow.uturn.backward.square"
+        case .openHistory: "clock.arrow.circlepath"
+        case .togglePins: "eye"
+        case .closePins: "pin.slash"
+        case .pinLast: "pin"
+        case .pinImage: "photo.badge.plus"
+        case .copyArea: "doc.on.clipboard"
+        case .saveArea: "square.and.arrow.down"
+        case .annotateArea: "pencil.tip.crop.circle"
+        case .pinArea: "pin.circle"
         }
     }
 
@@ -103,6 +133,9 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .record: return KeyCombo(key: kVK_ANSI_5, mods: m)
         case .previousArea: return KeyCombo(key: kVK_ANSI_6, mods: m)
         case .timer, .qaSaveAll, .qaCloseAll, .qaToggle: return nil
+
+        case .restoreLast, .openHistory, .togglePins, .closePins, .pinLast, .pinImage,
+             .copyArea, .saveArea, .annotateArea, .pinArea: return nil
         case .allInOne: return KeyCombo(key: kVK_ANSI_1, mods: m)
         case .agent: return KeyCombo(key: kVK_ANSI_A, mods: m)
         case .scrolling: return KeyCombo(key: kVK_ANSI_7, mods: m)
