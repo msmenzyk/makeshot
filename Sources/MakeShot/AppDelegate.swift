@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         AppExtras.checkForUpdatesIfDue()
         RecordingController.shared.onStateChange = { [weak self] on in self?.recordingChanged(on) }
         applyShortcuts()
+        RecordingRecovery.offer()
         if !ScreenPermission.granted { ScreenPermission.ask() }
 
         // `open MakeShot.app --args --annotate <file>` opens a file straight in the editor (handy for testing).

@@ -218,7 +218,8 @@ final class OverlayView: NSView {
 
         if allowWindowMode {
             let verb = picksRect ? "to record" : "to select"
-            let hint = mode == .area ? "Drag \(verb) · Space: window · Esc: cancel" : "Click a window \(verb) · Space: area · Esc: cancel"
+            let ratio = picksRect && mode == .area ? " · R: ratio \(RecExtraPrefs.aspect.label) · ⇧: 1:1" : ""
+            let hint = mode == .area ? "Drag \(verb)\(ratio) · Space: window · Esc: cancel" : "Click a window \(verb) · Space: area · Esc: cancel"
             drawPill(hint, at: NSPoint(x: bounds.midX, y: 40), centered: true)
         }
     }
@@ -317,7 +318,12 @@ final class OverlayView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         guard mode == .area else { return }
-        current = convert(event.locationInWindow, from: nil)
+        var p = convert(event.locationInWindow, from: nil)
+        // Recording: Shift keeps 1:1, otherwise the ratio picked with R (see RecExtraPrefs.aspect).
+        if picksRect, let s = start, let ratio = event.modifierFlags.contains(.shift) ? 1 : RecExtraPrefs.aspect.value {
+            p = AspectRatio.constrain(start: s, to: p, ratio: ratio)
+        }
+        current = p
         mouse = current
         needsDisplay = true
     }
@@ -373,6 +379,9 @@ final class OverlayView: NSView {
         switch Int(event.keyCode) {
         case 53: // Esc
             owner?.onFinish?(nil)
+        case 15 where picksRect && mode == .area: // R: next aspect ratio
+            RecExtraPrefs.aspect = RecExtraPrefs.aspect.next
+            needsDisplay = true
         case 49 where allowWindowMode: // Space
             start = nil; current = nil
             owner?.onModeChange?(mode == .area ? .window : .area)

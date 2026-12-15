@@ -22,10 +22,19 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     private var paused = false
     private var pausedAt: CMTime?
     private var offset = CMTime.zero
+    /// Final place of the file.
     let url: URL
+    /// The file is written here first, and moved to `url` when it is finished. A crash leaves it behind for recovery.
+    let workURL: URL
+    /// Microphone level for the meter (0...1) and a one-time hint that the microphone gives no sound. Called on the recorder queue.
+    var onMicLevel: (@Sendable (Float) -> Void)?
+    var onMicSilent: (@Sendable () -> Void)?
+    private var silence = SilenceWatch()
+    private var lastLevelAt = CMTime.zero
 
-    init(url: URL) {
+    init(url: URL, workURL: URL = RecordingRecovery.newWorkURL()) {
         self.url = url
+        self.workURL = workURL
     }
 
     struct Options {
@@ -83,7 +92,9 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         }
         if options.microphone { config.captureMicrophone = true }
 
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let writer = try AVAssetWriter(outputURL: workURL, fileType: .mp4)
+        // Fragments are written every few seconds, so a file left by a crash can still be played and recovered.
+        writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: config.width,
@@ -119,6 +130,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
+        if type == .microphone { meter(sb) }
         if type == .audio || type == .microphone {
             appendAudio(sb, to: type == .audio ? systemAudio : micAudio)
             return
@@ -139,6 +151,17 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         } else if let shifted = Recorder.shift(sb, by: offset) {
             input.append(shifted)
         }
+    }
+
+    /// Reports the microphone level about 15 times a second, and warns once when the first seconds are silent.
+    private func meter(_ sb: CMSampleBuffer) {
+        guard sb.isValid, let rms = AudioLevel.rms(of: sb) else { return }
+        let t = sb.presentationTimeStamp
+        if (t - lastLevelAt).seconds > 0.066 || t < lastLevelAt {
+            lastLevelAt = t
+            onMicLevel?(AudioLevel.meter(rms: rms))
+        }
+        if silence.feed(rms: rms, seconds: sb.duration.seconds.isFinite ? sb.duration.seconds : 0) { onMicSilent?() }
     }
 
     private static func now() -> CMTime { CMClockGetTime(CMClockGetHostTimeClock()) }
@@ -194,7 +217,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
                 writer?.cancelWriting()
-                try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.removeItem(at: workURL)
                 cont.resume()
             }
         }
@@ -212,7 +235,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
             queue.async { [self] in
                 guard let writer, let input, sessionStarted else {
                     self.writer?.cancelWriting()
-                    try? FileManager.default.removeItem(at: url)
+                    try? FileManager.default.removeItem(at: workURL)
                     cont.resume(returning: nil)
                     return
                 }
@@ -223,8 +246,12 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sen
                 input.markAsFinished()
                 systemAudio?.markAsFinished()
                 micAudio?.markAsFinished()
-                writer.finishWriting { [url] in
-                    cont.resume(returning: writer.status == .completed ? url : nil)
+                writer.finishWriting { [url, workURL] in
+                    guard writer.status == .completed else { cont.resume(returning: nil); return }
+                    // Only now does the file leave the recovery folder.
+                    let fm = FileManager.default
+                    try? fm.removeItem(at: url)
+                    cont.resume(returning: (try? fm.moveItem(at: workURL, to: url)) != nil ? url : workURL)
                 }
             }
         }
