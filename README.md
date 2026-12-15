@@ -127,3 +127,5 @@ MIT, see [LICENSE](LICENSE). MakeShot is not affiliated with CleanShot X or its 
   <span> | </span>
   <a href="mailto:mariusz@mtl.dev">Let's talk</a>
 </div>
+
+The Oswald font in `Resources/Fonts` is by The Oswald Project Authors, under the SIL Open Font License 1.1 (`Resources/Fonts/OFL.txt`).

@@ -14,6 +14,7 @@ app: build
 	cp .build/release/MakeShot $(APP)/Contents/MacOS/MakeShot
 	cp Resources/Info.plist $(APP)/Contents/Info.plist
 	cp Resources/AppIcon.icns $(APP)/Contents/Resources/AppIcon.icns
+	cp -R Resources/Fonts $(APP)/Contents/Resources/Fonts
 	codesign --force --options runtime --entitlements Resources/MakeShot.entitlements --sign "$(IDENTITY)" $(APP)
 
 install: app
