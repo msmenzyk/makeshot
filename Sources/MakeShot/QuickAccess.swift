@@ -289,8 +289,9 @@ final class CardView: NSView, NSDraggingSource {
     weak var card: QuickCard?
     var image: NSImage?
     // Internal so previews and tests can show the buttons.
-    var hovering = false { didSet { buttons.forEach { $0.isHidden = !hovering }; needsDisplay = true } }
+    var hovering = false { didSet { (buttons + [trashButton].compactMap { $0 }).forEach { $0.isHidden = !hovering }; needsDisplay = true } }
     private var buttons: [NSButton] = []
+    private(set) var trashButton: NSButton?
     private var downEvent: NSEvent?
     private var swipe = SwipeDownTracker()
     /// Subtle dot on the newest card.
@@ -321,7 +322,11 @@ final class CardView: NSView, NSDraggingSource {
         (share as? ActionButton)?.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
         let slack = makeButton("paperplane", tip: "Send to Slack…", size: 15) { [weak self] in self?.card?.sendToSlack() }
         buttons = [close, pin, edit, finder, save, copy, share, slack]
-        buttons.forEach { $0.isHidden = true; addSubview($0) }
+        // Next to Close, red so it is not hit by mistake. The file goes to the Trash, so it can be put back.
+        let trash = makeButton("trash", tip: "Move to Trash") { [weak self] in self?.card?.moveToTrash() }
+        trash.contentTintColor = .systemRed
+        trashButton = trash
+        (buttons + [trash]).forEach { $0.isHidden = true; addSubview($0) }
         layoutButtons()
     }
 
@@ -331,6 +336,7 @@ final class CardView: NSView, NSDraggingSource {
         let d: CGFloat = 28, m: CGFloat = 7
         let (close, pin, edit, finder) = (buttons[0], buttons[1], buttons[2], buttons[3])
         close.frame = NSRect(x: m, y: bounds.height - d - m, width: d, height: d)
+        trashButton?.frame = NSRect(x: m + d + 6, y: bounds.height - d - m, width: d, height: d)
         pin.frame = NSRect(x: bounds.width - d - m, y: bounds.height - d - m, width: d, height: d)
         edit.frame = NSRect(x: bounds.width - d - m, y: m, width: d, height: d)
         finder.frame = NSRect(x: m, y: m, width: d, height: d)
