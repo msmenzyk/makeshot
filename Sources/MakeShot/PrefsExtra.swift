@@ -390,7 +390,8 @@ extension Prefs {
         if let v = bool("floatingOverlayRoundCorners") { pinRounded = v }
         if let v = bool("floatingOverlayDropShadow") { pinShadow = v }
         if let v = bool("floatingOverlayShowBorder") { pinBorder = v }
-        if let v = bool("allowURLSchemesAPI") { urlSchemeAllowed = v; urlSchemeDecided = true }
+        // Only a "no" carries over. MakeShot asks for its own consent before it accepts links.
+        if bool("allowURLSchemesAPI") == false { urlSchemeAllowed = false }
         if let v = bool("automaticallyCheckForUpdates") { autoUpdateCheck = v }
         return done
     }
