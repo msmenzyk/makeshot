@@ -17,7 +17,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     private var finishing = false
 
     // Tools shown in the toolbar, in order. Background sits apart at the end.
-    private let tools: [Tool] = [.select, .arrow, .line, .rect, .ellipse, .pencil, .text, .counter,
+    private let tools: [Tool] = [.select, .arrow, .line, .rect, .filledRect, .ellipse, .pencil, .text, .counter,
                                  .highlight, .pixelate, .spotlight, .crop, .background]
 
     static func open(_ shot: Shot, onDone: @escaping (Shot) -> Void) {
@@ -46,6 +46,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         window.titleVisibility = .hidden
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false
+        if Prefs.shared.annotateAlwaysOnTop { window.level = .floating }
         window.minSize = NSSize(width: 1060, height: 420)
         super.init(window: window)
         window.delegate = self
@@ -234,7 +235,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
 
     private func result() -> Shot? {
         canvas.commitText()
-        guard let img = Renderer.export(shot.image, state: canvas.state, scale: shot.scale) else { return nil }
+        guard let img = Renderer.export(shot.image, state: canvas.state, scale: shot.scale, autoExpand: canvas.autoExpand) else { return nil }
         return Shot(image: img, scale: shot.scale)
     }
 
@@ -312,6 +313,15 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     func canvasRequestsTool(_ tool: Tool) { select(tool: tool) }
     func canvasRequestsDone() { finish() }
     func canvasRequestsCopy() { copyResult() }
+    func canvasRequestsPrint() {
+        guard let window, let r = result() else { return }
+        let size = NSSize(width: CGFloat(r.image.width) / r.scale, height: CGFloat(r.image.height) / r.scale)
+        let view = NSImageView(frame: NSRect(origin: .zero, size: size))
+        view.image = NSImage(cgImage: r.image, size: size)
+        let op = NSPrintOperation(view: view)
+        op.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
     func canvasRequestsClose() { window?.performClose(nil) }
 
     func canvasRequestsZoom(_ command: String) {
@@ -426,6 +436,7 @@ final class StyleBar: NSView {
     private let fillControl = NSSegmentedControl(labels: ["Outline", "Filled"], trackingMode: .selectOne, target: nil, action: nil)
     private let textStyleControl = NSSegmentedControl(labels: ["Outline", "Box", "Plain"], trackingMode: .selectOne, target: nil, action: nil)
     private let blurControl = NSSegmentedControl(labels: ["Pixelate", "Blur"], trackingMode: .selectOne, target: nil, action: nil)
+    private let colorName = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "")
 
     private var colorGroup: NSStackView!
@@ -444,15 +455,19 @@ final class StyleBar: NSView {
         wantsLayer = true
         layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
 
-        for c in Palette.colors {
+        for (i, c) in Palette.colors.enumerated() {
             let s = SwatchButton { [weak self] in self?.pickColor(c) }
             s.swatch = c
+            s.toolTip = Palette.names[i]
+            s.setAccessibilityLabel(Palette.names[i])
             swatches.append(s)
         }
         customColor.target = self
         customColor.action = #selector(customColorChanged)
         customColor.toolTip = "Custom colour"
-        colorGroup = NSStackView(views: swatches + [customColor])
+        colorName.textColor = .secondaryLabelColor
+        colorName.font = .systemFont(ofSize: 12)
+        colorGroup = NSStackView(views: swatches + [customColor, colorName])
         colorGroup.spacing = 4
 
         for c in [sizeControl, fillControl, textStyleControl, blurControl] {
@@ -552,6 +567,8 @@ final class StyleBar: NSView {
         bgGroup.isHidden = ctx != .background
 
         swatches.forEach { $0.isOn = $0.swatch == st.color }
+        colorName.isHidden = !Prefs.shared.annotateColorNames
+        colorName.stringValue = Palette.name(of: st.color)
         sizeControl.selectedSegment = st.size
         fillControl.selectedSegment = st.filled ? 1 : 0
         textStyleControl.selectedSegment = st.textStyle

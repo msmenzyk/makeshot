@@ -17,19 +17,21 @@ final class CanvasHarness {
         window.contentView!.addSubview(canvas)
     }
 
-    private func event(_ type: NSEvent.EventType, _ p: CGPoint, shift: Bool = false, clicks: Int = 1) -> NSEvent {
+    private func event(_ type: NSEvent.EventType, _ p: CGPoint, shift: Bool = false, option: Bool = false, clicks: Int = 1) -> NSEvent {
+        var flags: NSEvent.ModifierFlags = shift ? .shift : []
+        if option { flags.insert(.option) }
         let loc = canvas.convert(p, to: nil)
-        return NSEvent.mouseEvent(with: type, location: loc, modifierFlags: shift ? .shift : [], timestamp: 0,
+        return NSEvent.mouseEvent(with: type, location: loc, modifierFlags: flags, timestamp: 0,
                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                                   clickCount: clicks, pressure: 1)!
     }
 
     /// Press at `from`, drag through a mid point to `to`, release.
-    func drag(_ from: CGPoint, _ to: CGPoint, shift: Bool = false) {
-        canvas.mouseDown(with: event(.leftMouseDown, from, shift: shift))
-        canvas.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2), shift: shift))
-        canvas.mouseDragged(with: event(.leftMouseDragged, to, shift: shift))
-        canvas.mouseUp(with: event(.leftMouseUp, to, shift: shift))
+    func drag(_ from: CGPoint, _ to: CGPoint, shift: Bool = false, option: Bool = false) {
+        canvas.mouseDown(with: event(.leftMouseDown, from, shift: shift, option: option))
+        canvas.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2), shift: shift, option: option))
+        canvas.mouseDragged(with: event(.leftMouseDragged, to, shift: shift, option: option))
+        canvas.mouseUp(with: event(.leftMouseUp, to, shift: shift, option: option))
     }
 
     func click(_ p: CGPoint) {
@@ -162,4 +164,82 @@ final class CanvasHarness {
     #expect(pixel(out, 35, 20).r < 10 && pixel(out, 140, 50).r < 10)
     h.key(6, "z", cmd: true)
     #expect(h.canvas.state.marks.isEmpty)
+}
+
+@MainActor @Test func filledRectangleToolDrawsAFilledBox() {
+    let h = CanvasHarness()
+    h.key(3, "f")
+    #expect(Tool.filledRect.key == "f")
+    h.canvas.tool = .filledRect
+    h.drag(CGPoint(x: 20, y: 20), CGPoint(x: 120, y: 90))
+    guard let m = h.canvas.state.marks.first, case .rect = m.kind else { Issue.record("no rect"); return }
+    #expect(m.style.filled)
+    // Filled boxes can be grabbed in the middle while drawing.
+    #expect(m.hit(CGPoint(x: 70, y: 55), tol: 4, s: 1, strict: true))
+}
+
+@MainActor @Test func canvasGrowsForShapesOutsideTheImage() {
+    let h = CanvasHarness()
+    h.canvas.autoExpand = true
+    h.canvas.tool = .rect
+    h.drag(CGPoint(x: 300, y: 200), CGPoint(x: 460, y: 340))
+    #expect(h.canvas.layout.size.width >= 460 && h.canvas.layout.size.height >= 340)
+    #expect(h.canvas.frame.size.width >= 460)
+    // Off by default: the canvas stays the size of the image.
+    let plain = DocLayout(imageSize: CGSize(width: 400, height: 300), state: h.canvas.state, scale: 1, editingCrop: false)
+    #expect(plain.size == CGSize(width: 400, height: 300))
+    // The export has the grown size and a white filled extension.
+    let img = makeImage(400, 300, .black)
+    let out = Renderer.export(img, state: h.canvas.state, scale: 1, autoExpand: true)
+    #expect(out != nil && out!.width >= 460 && out!.height >= 340)
+    if let out { let p = pixel(out, out.width - 1, 5); #expect(p.r > 250 && p.g > 250 && p.b > 250, "\(p) \(out.width)x\(out.height)") }
+}
+
+@MainActor @Test func inverseArrowDirectionAndOptionFlip() {
+    let h = CanvasHarness()
+    h.canvas.tool = .arrow
+    h.drag(CGPoint(x: 10, y: 10), CGPoint(x: 100, y: 10))
+    h.drag(CGPoint(x: 10, y: 50), CGPoint(x: 100, y: 50), option: true)
+    h.canvas.inverseArrow = true
+    h.drag(CGPoint(x: 10, y: 90), CGPoint(x: 100, y: 90))
+    h.drag(CGPoint(x: 10, y: 130), CGPoint(x: 100, y: 130), option: true)
+    let ends = h.canvas.state.marks.compactMap { m -> CGFloat? in if case let .arrow(_, b) = m.kind { b.x } else { nil } }
+    #expect(ends == [100, 10, 10, 100])
+}
+
+@MainActor @Test func plusAndMinusChangeToolSize() {
+    let h = CanvasHarness()
+    h.canvas.tool = .arrow
+    h.canvas.style.size = 1
+    h.key(24, "=")
+    #expect(h.canvas.style.size == 2)
+    h.key(24, "=")
+    #expect(h.canvas.style.size == 2)
+    h.key(27, "-")
+    h.key(27, "-")
+    h.key(27, "-")
+    #expect(h.canvas.style.size == 0)
+    // A selected shape changes too, as one undo step per burst.
+    h.canvas.tool = .rect
+    h.drag(CGPoint(x: 20, y: 20), CGPoint(x: 100, y: 80))
+    h.key(24, "=")
+    #expect(h.canvas.state.marks[0].style.size == 1)
+}
+
+@MainActor @Test func copyAndPasteAnObject() {
+    let h = CanvasHarness()
+    h.canvas.tool = .rect
+    h.drag(CGPoint(x: 20, y: 20), CGPoint(x: 100, y: 80))
+    #expect(h.canvas.selected != nil)
+    h.key(8, "c", cmd: true)
+    h.key(9, "v", cmd: true)
+    #expect(h.canvas.state.marks.count == 2)
+    #expect(h.rects[1] == h.rects[0].offsetBy(dx: 16, dy: 16))
+    #expect(h.canvas.selected?.id == h.canvas.state.marks[1].id)
+}
+
+@Test func colourNamesMatchThePalette() {
+    #expect(Palette.names.count == Palette.colors.count)
+    #expect(Palette.name(of: Palette.colors[0]) == "Red")
+    #expect(Palette.name(of: NSColor(srgbRed: 0.1, green: 0.2, blue: 0.3, alpha: 1)) == "Custom")
 }

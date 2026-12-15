@@ -15,7 +15,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 - Send a screenshot or recording to a Slack channel or person: pick the workspace, the channel and send. Works with several workspaces (Settings → Slack; tokens stay in your Keychain).
 - Share menu (AirDrop, Mail, Messages, Notes).
 - Pin a screenshot above all windows.
-- Annotate editor: select, move and resize shapes; arrow, line, rectangle, ellipse, pencil, text, counter, highlighter, pixelate or blur, spotlight, crop, and a gradient background with padding. Undo and redo, zoom, drag out. Opens any image file too.
+- Annotate editor: select, move and resize shapes; arrow, line, rectangle (and a filled one on F), ellipse, pencil, text, counter, highlighter, pixelate or blur, spotlight, crop, and a gradient background with padding. Undo and redo, zoom, drag out, copy and paste shapes (⌘C, ⌘V, ⌘D), = and - for size, print with ⌘P. Settings: expand the canvas for shapes outside the image, keep the window on top, inverse arrow direction (⌥ flips it), colour names. Opens any image file too.
 - Settings for the folder, file name, after-capture actions and shortcuts, with an import of your CleanShot X settings.
 - Opens at login.
 

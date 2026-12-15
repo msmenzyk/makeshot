@@ -2,7 +2,7 @@ import AppKit
 import CoreImage
 
 enum Tool: String, CaseIterable {
-    case select, arrow, line, rect, ellipse, pencil, text, counter, highlight, pixelate, spotlight, crop, background
+    case select, arrow, line, rect, filledRect, ellipse, pencil, text, counter, highlight, pixelate, spotlight, crop, background
 
     var symbol: String {
         switch self {
@@ -10,6 +10,7 @@ enum Tool: String, CaseIterable {
         case .arrow: "arrow.up.right"
         case .line: "line.diagonal"
         case .rect: "rectangle"
+        case .filledRect: "rectangle.fill"
         case .ellipse: "circle"
         case .pencil: "scribble"
         case .text: "textformat"
@@ -28,6 +29,7 @@ enum Tool: String, CaseIterable {
         case .arrow: "a"
         case .line: "l"
         case .rect: "r"
+        case .filledRect: "f"
         case .ellipse: "o"
         case .pencil: "p"
         case .text: "t"
@@ -46,6 +48,7 @@ enum Tool: String, CaseIterable {
         case .arrow: "Arrow"
         case .line: "Line"
         case .rect: "Rectangle"
+        case .filledRect: "Filled Rectangle"
         case .ellipse: "Ellipse"
         case .pencil: "Pencil"
         case .text: "Text"
@@ -81,6 +84,13 @@ enum Palette {
         .black,
         .white,
     ]
+
+    /// Spoken and shown names, same order as `colors`.
+    static let names = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Black", "White"]
+
+    static func name(of c: NSColor) -> String {
+        colors.firstIndex(of: c).map { names[$0] } ?? "Custom"
+    }
 
     /// Background presets: name and gradient stops (top-left to bottom-right).
     static let backgrounds: [(name: String, colors: [NSColor])] = [
@@ -338,9 +348,16 @@ struct DocLayout {
     let viewport: CGRect
     let pad: CGFloat
 
-    init(imageSize: CGSize, state: DocState, scale: CGFloat, editingCrop: Bool) {
+    /// With `autoExpand`, marks that reach past the image grow the document (only while there is no crop).
+    init(imageSize: CGSize, state: DocState, scale: CGFloat, editingCrop: Bool, autoExpand: Bool = false) {
         let full = CGRect(origin: .zero, size: imageSize)
-        viewport = editingCrop ? full : (state.crop ?? full)
+        var view = editingCrop ? full : (state.crop ?? full)
+        if autoExpand, !editingCrop, state.crop == nil {
+            for m in state.marks {
+                view = view.union(m.bounds(scale).insetBy(dx: -m.lineWidth(scale) / 2, dy: -m.lineWidth(scale) / 2).integral)
+            }
+        }
+        viewport = view
         pad = state.bg.enabled && !editingCrop ? (state.bg.padding * scale).rounded() : 0
     }
 
@@ -382,6 +399,10 @@ enum Renderer {
         ctx.saveGState()
         ctx.addPath(CGPath(roundedRect: imageRect, cornerWidth: radius, cornerHeight: radius, transform: nil))
         ctx.clip()
+        if layout.viewport != CGRect(x: 0, y: 0, width: image.width, height: image.height), state.crop == nil {
+            ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+            ctx.fill(imageRect) // the grown part of the canvas is white
+        }
         ctx.translateBy(x: layout.dx, y: layout.dy)
         drawFlipped(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height), ctx: ctx)
         ctx.restoreGState()
@@ -552,8 +573,9 @@ enum Renderer {
         return result
     }
 
-    static func export(_ image: CGImage, state: DocState, scale s: CGFloat) -> CGImage? {
-        let layout = DocLayout(imageSize: CGSize(width: image.width, height: image.height), state: state, scale: s, editingCrop: false)
+    static func export(_ image: CGImage, state: DocState, scale s: CGFloat, autoExpand: Bool = false) -> CGImage? {
+        let layout = DocLayout(imageSize: CGSize(width: image.width, height: image.height), state: state, scale: s,
+                               editingCrop: false, autoExpand: autoExpand)
         let w = Int(layout.size.width.rounded()), h = Int(layout.size.height.rounded())
         guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
