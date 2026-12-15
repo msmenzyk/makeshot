@@ -8,6 +8,8 @@ protocol CanvasDelegate: AnyObject {
     func canvasRequestsDone()
     func canvasRequestsCopy()
     func canvasRequestsPrint()
+    func canvasRequestsAddCapture()
+    func canvasRequestsAddFile()
     func canvasRequestsClose()
     func canvasRequestsZoom(_ command: String)
 }
@@ -188,6 +190,24 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
         AnnotateCanvas.objectClipboard = copy
         state.marks.append(copy)
         selectedID = copy.id
+    }
+
+    /// Adds a picture as a shape you can move, resize and delete. It is centred in the visible part of the
+    /// image and shrunk to fit inside about 60% of it.
+    func addImage(_ picture: Shot) {
+        commitText()
+        let area = layout.viewport
+        let k = scale / picture.scale
+        var w = CGFloat(picture.image.width) * k, h = CGFloat(picture.image.height) * k
+        let fit = min(1, area.width * 0.6 / w, area.height * 0.6 / h)
+        w *= fit; h *= fit
+        checkpoint()
+        let r = CGRect(x: area.midX - w / 2, y: area.midY - h / 2, width: w, height: h).integral
+        let m = Mark(kind: .image(r, picture.image), style: style)
+        state.marks.append(m)
+        tool = .select
+        selectedID = m.id
+        delegate?.canvasRequestsTool(.select)
     }
 
     /// = and - step the size of the selected shape and of the current tool: small, medium, large.
@@ -578,6 +598,7 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
             case "c": if !copySelected() { delegate?.canvasRequestsCopy() }
             case "v": pasteObject()
             case "p": delegate?.canvasRequestsPrint()
+            case "i": shift ? delegate?.canvasRequestsAddCapture() : delegate?.canvasRequestsAddFile()
             case "w": delegate?.canvasRequestsClose()
             case "+", "=", "-", "0", "1": delegate?.canvasRequestsZoom(ch)
             default: super.keyDown(with: event)
@@ -605,7 +626,7 @@ final class AnnotateCanvas: NSView, NSTextViewDelegate {
         default:
             if ch == "=" || ch == "+" { stepSize(1) }
             else if ch == "-" { stepSize(-1) }
-            else if let t = Tool.allCases.first(where: { $0.key == ch }) { delegate?.canvasRequestsTool(t) }
+            else if !ch.isEmpty, let t = Tool.allCases.first(where: { $0.key == ch }) { delegate?.canvasRequestsTool(t) }
             else { super.keyDown(with: event) }
         }
     }

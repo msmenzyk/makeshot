@@ -243,3 +243,103 @@ final class CanvasHarness {
     #expect(Palette.name(of: Palette.colors[0]) == "Red")
     #expect(Palette.name(of: NSColor(srgbRed: 0.1, green: 0.2, blue: 0.3, alpha: 1)) == "Custom")
 }
+
+// MARK: Images, arrow styles, line styles
+
+@MainActor @Test func addedImageCanBeSelectedMovedResizedAndDeleted() {
+    let h = CanvasHarness()
+    h.canvas.addImage(Shot(image: makeImage(100, 50, .red), scale: 1))
+    guard let m = h.canvas.selected, case .image = m.kind, let r = m.rect else { Issue.record("no image mark"); return }
+    // Centred in the image.
+    #expect(r == CGRect(x: 150, y: 125, width: 100, height: 50))
+    // Move with the select tool.
+    h.drag(CGPoint(x: 200, y: 150), CGPoint(x: 220, y: 160))
+    #expect(h.canvas.selected?.rect == r.offsetBy(dx: 20, dy: 10))
+    // Resize from the bottom right handle.
+    let br = h.canvas.selected!.handles()[4]
+    h.drag(br, CGPoint(x: br.x + 30, y: br.y + 30))
+    #expect(h.canvas.selected?.rect?.width == 130)
+    h.key(51, "\u{7f}")
+    #expect(h.canvas.state.marks.isEmpty)
+    h.canvas.undo()
+    #expect(h.canvas.state.marks.count == 1)
+}
+
+@MainActor @Test func largeAddedImageIsShrunkToFit() {
+    let h = CanvasHarness()
+    h.canvas.addImage(Shot(image: makeImage(1000, 500, .blue), scale: 1))
+    let r = h.canvas.selected!.rect!
+    #expect(r.width <= 240 && abs(r.width / r.height - 2) < 0.05)
+}
+
+@MainActor @Test func imageIsRenderedIntoTheExport() {
+    var state = DocState()
+    state.marks = [Mark(kind: .image(CGRect(x: 10, y: 10, width: 20, height: 20), makeImage(20, 20, .red)), style: MarkStyle())]
+    let out = Renderer.export(makeImage(100, 100, .white), state: state, scale: 1)!
+    let inside = pixel(out, 20, 20), outside = pixel(out, 60, 60)
+    #expect(inside.r > 200 && inside.g < 60)
+    #expect(outside.g > 200)
+}
+
+@MainActor @Test func arrowStylesDrawDifferentShapes() {
+    func render(_ style: Int) -> CGImage {
+        var st = MarkStyle()
+        st.arrow = style
+        st.color = .black
+        var state = DocState()
+        state.marks = [Mark(kind: .arrow(CGPoint(x: 20, y: 60), CGPoint(x: 180, y: 60)), style: st)]
+        return Renderer.export(makeImage(200, 120, .white), state: state, scale: 1)!
+    }
+    func dark(_ img: CGImage, _ x: Int, _ y: Int) -> Bool { pixel(img, x, y).r < 100 }
+    let classic = render(0), open = render(1), double = render(2), dot = render(3), curved = render(4)
+    // Near the start point only the double ended arrow has a head (wide), the others only the thin shaft.
+    #expect(dark(double, 30, 56) && !dark(classic, 30, 56))
+    // The open head is a V, so the middle of the head area is empty.
+    #expect(dark(classic, 168, 56) && !dark(open, 168, 56))
+    // The dot is round and wider than the shaft.
+    #expect(dark(dot, 180, 54))
+    // The curved arrow bends away from the straight line.
+    #expect(!dark(curved, 100, 60) && (0..<120).contains { dark(curved, 100, $0) })
+}
+
+@MainActor @Test func curvedArrowIsHitOnItsCurve() {
+    var st = MarkStyle()
+    st.arrow = 4
+    let m = Mark(kind: .arrow(CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0)), style: st)
+    let c = m.arrowPoints(CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0))[8]
+    #expect(m.hit(c, tol: 2, s: 1, strict: true))
+    #expect(!m.hit(CGPoint(x: 50, y: 0), tol: 2, s: 1, strict: true))
+    #expect(m.bounds(1).height > 10)
+}
+
+@MainActor @Test func lineStylesBreakTheStroke() {
+    func row(_ dash: Int) -> [Bool] {
+        var st = MarkStyle()
+        st.dash = dash
+        st.color = .black
+        var state = DocState()
+        state.marks = [Mark(kind: .line(CGPoint(x: 10, y: 30), CGPoint(x: 190, y: 30)), style: st)]
+        let img = Renderer.export(makeImage(200, 60, .white), state: state, scale: 1)!
+        return (12..<188).map { pixel(img, $0, 30).r < 128 }
+    }
+    #expect(row(0).allSatisfy { $0 })
+    #expect(row(1).contains(false) && row(1).contains(true))
+    let dots = row(2)
+    #expect(dots.contains(false) && dots.contains(true))
+    #expect(row(1).filter { $0 }.count > dots.filter { $0 }.count)
+    // Rectangles and ellipses follow the same style.
+    var st = MarkStyle()
+    st.dash = 1
+    st.color = .black
+    var state = DocState()
+    state.marks = [Mark(kind: .rect(CGRect(x: 10, y: 10, width: 180, height: 40)), style: st)]
+    let img = Renderer.export(makeImage(200, 60, .white), state: state, scale: 1)!
+    #expect((12..<188).contains { pixel(img, $0, 10).r > 200 })
+}
+
+@MainActor @Test func imageToolKeyDoesNotSelectATool() {
+    let h = CanvasHarness()
+    h.canvas.tool = .rect
+    h.key(0, "")
+    #expect(h.canvas.tool == .rect)
+}
