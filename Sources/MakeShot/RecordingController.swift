@@ -12,6 +12,11 @@ final class RecordingController: ObservableObject {
     private var area: (screen: NSScreen, rect: CGRect)?
     private var overlay: RecordingOverlay?
     private var camera: CameraBubble?
+    private let wakeLock = WakeLock()
+    private var barMoveObserver: NSObjectProtocol?
+    /// Microphone level 0...1 for the meter in the control bar.
+    @Published private(set) var micLevel: Float = 0
+    var showsMicMeter: Bool { Prefs.shared.recordMicrophone }
 
     /// Time recorded so far, without pauses.
     private var recordedBefore: TimeInterval = 0
@@ -94,12 +99,24 @@ final class RecordingController: ObservableObject {
             switch e.keyCode {
             case 36, 76: self?.confirmStart(); return true // Return
             case 53: self?.cancelBeforeStart(); return true // Esc
-            default: return false
+            default: return self?.nudgeArea(e) ?? false
             }
         }
         Focus.take()
         p.makeKeyAndOrderFront(nil)
         confirmPanel = p
+    }
+
+    /// Arrow keys move the chosen area, Shift resizes it, ⌥ makes the step 10 points.
+    private func nudgeArea(_ e: NSEvent) -> Bool {
+        guard let (screen, rect) = area, AreaNudge.keys[e.keyCode] != nil else { return false }
+        let step: CGFloat = e.modifierFlags.contains(.option) ? 10 : 1
+        let moved = AreaNudge.apply(rect, key: e.keyCode, shift: e.modifierFlags.contains(.shift), step: step, in: screen.frame.size)
+        guard moved != rect else { return true }
+        area = (screen, moved)
+        Prefs.shared.rememberedArea = RememberedArea(display: Capture.displayID(of: screen), rect: moved)
+        showFrame(screen: screen, rect: moved)
+        return true
     }
 
     private func hideConfirm() {
@@ -116,6 +133,16 @@ final class RecordingController: ObservableObject {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let rec = Recorder(url: url)
         recorder = rec
+        micLevel = 0
+        if prefs.recordMicrophone {
+            if MicCheck.isMutedOrZero() { Toast.show("The microphone is muted or its volume is zero") }
+            rec.onMicLevel = { level in
+                DispatchQueue.main.async { MainActor.assumeIsolated { RecordingController.shared.pushMicLevel(level) } }
+            }
+            rec.onMicSilent = {
+                DispatchQueue.main.async { MainActor.assumeIsolated { Toast.show("No sound from the microphone. Is it muted?") } }
+            }
+        }
         if frameWindow == nil { showFrame(screen: screen, rect: rect) }
         let options = Recorder.Options(cursor: prefs.recordCursor, fullResolution: prefs.recordFullResolution, fps: prefs.recordFPS,
                                        systemAudio: prefs.recordSystemAudio, microphone: prefs.recordMicrophone,
@@ -142,6 +169,7 @@ final class RecordingController: ObservableObject {
             // try? keeps this free of a broad catch; ScreenCaptureKit logs the reason itself.
             guard (try? await rec.start(screen: displayID, scale: scale, rect: rect, options: options, include: include)) != nil else {
                 self.recorder = nil
+                await rec.cancel()
                 self.hideChrome()
                 ScreenPermission.captureFailed("Recording failed.")
                 return
@@ -150,6 +178,7 @@ final class RecordingController: ObservableObject {
             self.runningSince = Date()
             self.isPaused = false
             self.startClock()
+            self.wakeLock.begin()
             // Without the bar, stop with the shortcut or the red button in the menu bar.
             if prefs.recShowControls { self.showBar(screen: screen, rect: rect) }
             self.onStateChange?(true)
@@ -220,10 +249,18 @@ final class RecordingController: ObservableObject {
         runningSince = nil
         clock?.invalidate()
         clock = nil
+        wakeLock.end()
+        micLevel = 0
         hideChrome()
         if !keepArea { area = nil }
         onStateChange?(false)
         return rec
+    }
+
+    /// Rises at once, falls slowly, so the meter is easy to read.
+    private func pushMicLevel(_ level: Float) {
+        guard isRecording else { return }
+        micLevel = max(level, micLevel * 0.85)
     }
 
     private func startClock() {
@@ -293,13 +330,21 @@ final class RecordingController: ObservableObject {
         let host = NSHostingView(rootView: RecordingBar().environmentObject(self))
         host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
-        let p = NSPanel(contentRect: NSRect(origin: barOrigin(screen: screen, rect: rect, size: size), size: size),
+        // The bar can be dragged by its background. Where the user left it is remembered.
+        var origin = barOrigin(screen: screen, rect: rect, size: size)
+        if let saved = RecExtraPrefs.barOrigin, let target = NSScreen.screens.first(where: { $0.frame.contains(saved) }) {
+            origin = BarPlacement.clamp(saved, size: size, in: target.visibleFrame)
+        }
+        let p = NSPanel(contentRect: NSRect(origin: origin, size: size),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
         p.hasShadow = true
         p.level = .statusBar
         p.isMovableByWindowBackground = true
+        barMoveObserver = NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { n in
+            MainActor.assumeIsolated { if let w = n.object as? NSWindow { RecExtraPrefs.barOrigin = w.frame.origin } }
+        }
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.contentView = host
         p.orderFrontRegardless()
@@ -315,6 +360,8 @@ final class RecordingController: ObservableObject {
         frameWindow = nil
         barPanel?.orderOut(nil)
         barPanel = nil
+        if let o = barMoveObserver { NotificationCenter.default.removeObserver(o) }
+        barMoveObserver = nil
     }
 }
 
@@ -339,6 +386,7 @@ struct RecordingBar: View {
                     .id(rc.tick)
             }
             .padding(.horizontal, 8)
+            if rc.showsMicMeter { MicMeter(level: rc.micLevel) }
             BarIcon(symbol: rc.isPaused ? "play.fill" : "pause.fill", help: rc.isPaused ? "Resume" : "Pause") { rc.togglePause() }
             BarIcon(symbol: "arrow.counterclockwise", help: "Restart") { rc.restart() }
             BarIcon(symbol: "trash", help: "Cancel and discard") { rc.cancel() }
@@ -358,6 +406,25 @@ struct RecordingBar: View {
         .background(Brand.ink.opacity(0.92))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
         .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+/// Small horizontal level meter for the microphone.
+struct MicMeter: View {
+    let level: Float
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "mic.fill").font(.system(size: 10)).foregroundStyle(Brand.zinc)
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.15))
+                GeometryReader { g in
+                    Capsule().fill(level > 0.9 ? Color.red : Color.green).frame(width: g.size.width * CGFloat(level))
+                }
+            }
+            .frame(width: 44, height: 5)
+        }
+        .help("Microphone level")
     }
 }
 
@@ -418,7 +485,7 @@ struct ConfirmBar: View {
                     .background(Color.red).clipShape(RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
-            Text("↩ record · esc cancel").font(.system(size: 10)).foregroundStyle(Brand.zinc)
+            Text("↩ record · esc cancel · arrows move, ⇧ resize").font(.system(size: 10)).foregroundStyle(Brand.zinc)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(Brand.ink.opacity(0.92))
