@@ -276,6 +276,7 @@ final class QuickCard: NSPanel {
             // Keep the saved file and the clipboard in step with the edited image.
             if let file = self.file { Output.save(edited, to: file) }
             Output.copy(edited)
+            Toast.show("Copied to clipboard")
             self.thumb.image = Output.nsImage(edited)
             self.thumb.needsDisplay = true
         }

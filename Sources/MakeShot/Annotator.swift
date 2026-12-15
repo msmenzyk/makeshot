@@ -365,7 +365,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     private func copyResult() {
         guard let r = result() else { return }
         Output.copy(r)
-        Toast.show("Copied")
+        Toast.show("Copied to clipboard")
     }
 
     private func exportFile() -> URL? {

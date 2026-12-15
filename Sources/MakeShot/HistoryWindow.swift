@@ -203,6 +203,7 @@ final class HistoryWindowController: NSObject, NSCollectionViewDataSource, NSCol
         Annotator.open(shot) { edited in
             Output.save(edited, to: item.url)
             Output.copy(edited)
+            Toast.show("Copied to clipboard")
         }
     }
 

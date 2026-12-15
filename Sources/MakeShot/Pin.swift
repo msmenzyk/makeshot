@@ -94,7 +94,7 @@ final class PinWindow: NSPanel {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { closePin(); return }
         if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "c" {
-            Output.copy(shot); Toast.show("Copied"); return
+            Output.copy(shot); Toast.show("Copied to clipboard"); return
         }
         super.keyDown(with: event)
     }
@@ -126,7 +126,7 @@ final class PinWindow: NSPanel {
             if let on { i.state = on ? .on : .off }
             m.addItem(i)
         }
-        add("Copy", "doc.on.doc") { [weak self] in guard let self else { return }; Output.copy(self.shot); Toast.show("Copied") }
+        add("Copy", "doc.on.doc") { [weak self] in guard let self else { return }; Output.copy(self.shot); Toast.show("Copied to clipboard") }
         add("Save", "square.and.arrow.down.on.square") { [weak self] in
             guard let self, let url = Output.save(self.shot) else { return }
             Toast.show("Saved \(url.lastPathComponent)")

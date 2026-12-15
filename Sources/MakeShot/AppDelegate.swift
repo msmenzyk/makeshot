@@ -223,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         case .pinImage: pinImageFile()
         case .copyArea: captureAreaOnly { shot in
             Output.copy(shot)
-            Toast.show("Copied")
+            Toast.show("Copied to clipboard")
         }
         case .saveArea: captureAreaOnly { [weak self] shot in
             guard let file = Output.save(shot) else { return }
@@ -499,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
                   let kept = Output.save(shot, to: url) {
             History.shared.add(kept, video: false)
         }
-        if prefs.afterCopy { Output.copy(shot, file: file, mode: prefs.copyMode) }
+        if prefs.afterCopy { Output.copy(shot, file: file, mode: prefs.copyMode); Toast.show("Copied to clipboard") }
         if prefs.playSounds { prefs.shutterSound.soundName.flatMap { NSSound(named: $0) }?.play() }
         if !edited && prefs.afterPin { PinWindow.pin(shot) }
         if !edited && prefs.afterAnnotate { annotateLast() }
@@ -633,7 +633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
                 Toast.show("Can't open \(url.lastPathComponent)")
                 return
             }
-            Annotator.open(Shot(image: p.base, scale: p.scale), project: p, projectURL: url) { Output.copy($0) }
+            Annotator.open(Shot(image: p.base, scale: p.scale), project: p, projectURL: url) { Output.copy($0); Toast.show("Copied to clipboard") }
             return
         }
         guard let shot = AppDelegate.loadShot(url) else {
@@ -643,6 +643,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         Annotator.open(shot, file: url) { edited in
             Output.save(edited, to: url)
             Output.copy(edited)
+            Toast.show("Copied to clipboard")
         }
     }
 
