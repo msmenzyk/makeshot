@@ -116,7 +116,7 @@ final class Prefs: ObservableObject {
         d.register(defaults: [
             "afterQuickAccess": true, "afterCopy": true, "afterSave": true,
             "playSounds": true, "format": "png", "nameTemplate": "MakeShot %y-%m-%d at %H.%M.%S",
-            "utcTime": false, "retinaSuffix": false, "windowShadow": true,
+            "utcTime": false, "retinaSuffix": false, "askName": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
             "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": false, "recordFullResolution": false, "recordFPS": 60,
         ])
@@ -144,6 +144,8 @@ final class Prefs: ObservableObject {
     var nameTemplate: String { get { d.string(forKey: "nameTemplate") ?? "" } set { set(newValue, "nameTemplate") } }
     var utcTime: Bool { get { d.bool(forKey: "utcTime") } set { set(newValue, "utcTime") } }
     var retinaSuffix: Bool { get { d.bool(forKey: "retinaSuffix") } set { set(newValue, "retinaSuffix") } }
+    /// Ask for a file name after each capture (Enter saves it, Esc keeps the default).
+    var askName: Bool { get { d.bool(forKey: "askName") } set { set(newValue, "askName") } }
     var windowShadow: Bool { get { d.bool(forKey: "windowShadow") } set { set(newValue, "windowShadow") } }
     var qaLeft: Bool { get { d.bool(forKey: "qaLeft") } set { set(newValue, "qaLeft") } }
     var qaCloseAfterDrag: Bool { get { d.bool(forKey: "qaCloseAfterDrag") } set { set(newValue, "qaCloseAfterDrag") } }

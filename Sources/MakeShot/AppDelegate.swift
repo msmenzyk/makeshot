@@ -414,7 +414,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     private func handle(_ shot: Shot?) {
         guard let shot else { return }
         lastShot = shot
-        let file = prefs.afterSave ? Output.save(shot) : nil
+        guard prefs.askName else { finish(shot, name: nil); return }
+        NamePrompt.ask(defaultName: Output.fileName(for: shot)) { [weak self] name in self?.finish(shot, name: name) }
+    }
+
+    private func finish(_ shot: Shot, name: String?) {
+        let url = name.map { Output.uniqueURL(Output.folder.appendingPathComponent($0)) }
+        let file = prefs.afterSave ? Output.save(shot, to: url) : nil
         // With saving off, a file is written only when the user keeps history (Settings → General).
         if let file {
             History.shared.add(file, video: false)

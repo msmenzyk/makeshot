@@ -305,6 +305,7 @@ private struct ScreenshotsTab: View {
                 LabeledContent("Example", value: p.fileName(retina: true))
                 Toggle("Use UTC time in file name", isOn: Binding(get: { p.utcTime }, set: { p.utcTime = $0 }))
                 Toggle("Add @2x to Retina screenshots", isOn: Binding(get: { p.retinaSuffix }, set: { p.retinaSuffix = $0 }))
+                Toggle("Ask for name after every capture", isOn: Binding(get: { p.askName }, set: { p.askName = $0 }))
             }
             Section("Text recognition (OCR)") {
                 Toggle("Keep line breaks", isOn: Binding(get: { p.ocrKeepLineBreaks }, set: { p.ocrKeepLineBreaks = $0 }))

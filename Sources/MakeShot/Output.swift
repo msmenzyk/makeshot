@@ -36,6 +36,20 @@ enum Output {
         return target
     }
 
+    /// Turns what the user typed into a safe file name with the given extension.
+    /// Returns nil when nothing usable is left, so the caller keeps the default name.
+    nonisolated static func sanitizedName(_ input: String, ext: String) -> String? {
+        var stem = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Typing the extension is fine: keep one extension only.
+        if !ext.isEmpty, stem.lowercased().hasSuffix("." + ext.lowercased()) { stem = String(stem.dropLast(ext.count + 1)) }
+        let bad = CharacterSet(charactersIn: "/\\:\0").union(.controlCharacters)
+        stem = stem.components(separatedBy: bad).joined(separator: "-")
+        stem = stem.trimmingCharacters(in: CharacterSet(charactersIn: ". ").union(.whitespaces))
+        guard !stem.isEmpty else { return nil }
+        if stem.count > 150 { stem = String(stem.prefix(150)) }
+        return ext.isEmpty ? stem : stem + "." + ext
+    }
+
     /// Two captures in the same second must not overwrite each other.
     static func uniqueURL(_ url: URL) -> URL {
         var candidate = url
