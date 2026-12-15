@@ -28,7 +28,11 @@ final class SettingsWindow {
             .environmentObject(SlackAccounts.shared)
         let w = NSWindow(contentViewController: NSHostingController(rootView: root))
         w.title = "MakeShot Settings"
-        w.styleMask = [.titled, .closable]
+        w.styleMask = [.titled, .closable, .fullSizeContentView]
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.backgroundColor = Brand.nsInk
+        w.appearance = NSAppearance(named: .darkAqua)
         w.isReleasedWhenClosed = false
         w.center()
         w.makeKeyAndOrderFront(nil)
@@ -39,21 +43,99 @@ final class SettingsWindow {
 struct SettingsView: View {
     @EnvironmentObject var nav: SettingsNav
 
+    static let items: [(tab: SettingsTab, title: String, symbol: String)] = [
+        (.general, "General", "gearshape"),
+        (.shortcuts, "Shortcuts", "command"),
+        (.quickAccess, "Quick Access", "square.stack"),
+        (.screenshots, "Screenshots", "camera"),
+        (.recording, "Recording", "record.circle"),
+        (.annotate, "Annotate", "pencil.tip"),
+        (.advanced, "Advanced", "slider.horizontal.3"),
+        (.slack, "Slack", "number"),
+        (.ai, "AI", "sparkles"),
+        (.about, "About", "info.circle"),
+    ]
+
     var body: some View {
-        TabView(selection: $nav.tab) {
-            GeneralTab().tabItem { Label("General", systemImage: "gearshape") }.tag(SettingsTab.general)
-            ShortcutsTab().tabItem { Label("Shortcuts", systemImage: "command") }.tag(SettingsTab.shortcuts)
-            QuickAccessTab().tabItem { Label("Quick Access", systemImage: "square.stack") }.tag(SettingsTab.quickAccess)
-            ScreenshotsTab().tabItem { Label("Screenshots", systemImage: "camera") }.tag(SettingsTab.screenshots)
-            RecordingTab().tabItem { Label("Recording", systemImage: "record.circle") }.tag(SettingsTab.recording)
-            AnnotateTab().tabItem { Label("Annotate", systemImage: "pencil.tip") }.tag(SettingsTab.annotate)
-            AdvancedTab().tabItem { Label("Advanced", systemImage: "slider.horizontal.3") }.tag(SettingsTab.advanced)
-            SlackTab().tabItem { Label("Slack", systemImage: "number") }.tag(SettingsTab.slack)
-            AITab().tabItem { Label("AI", systemImage: "sparkles") }.tag(SettingsTab.ai)
-            AboutTab().tabItem { Label("About", systemImage: "info.circle") }.tag(SettingsTab.about)
+        HStack(spacing: 0) {
+            sidebar
+            Rectangle().fill(Brand.line).frame(width: 1)
+            VStack(alignment: .leading, spacing: 0) {
+                Text((Self.items.first { $0.tab == nav.tab }?.title ?? "").uppercased())
+                    .font(Brand.display(28))
+                    .tracking(1.5)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 40)
+                    .padding(.bottom, 4)
+                pane.padding(.horizontal, 8)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(20)
-        .frame(width: 760, height: 520)
+        .frame(width: 900, height: 640)
+        .background(Brand.ink)
+        .preferredColorScheme(.dark)
+        .tint(Brand.pool)
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("SETTINGS")
+                .font(Brand.display(13))
+                .tracking(1.5)
+                .foregroundStyle(Brand.zinc)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            ForEach(Self.items, id: \.tab) { item in
+                SidebarRow(title: item.title, symbol: item.symbol, selected: nav.tab == item.tab) { nav.tab = item.tab }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 44)
+        .frame(width: 200)
+    }
+
+    @ViewBuilder private var pane: some View {
+        switch nav.tab {
+        case .general: GeneralTab()
+        case .shortcuts: ShortcutsTab()
+        case .quickAccess: QuickAccessTab()
+        case .screenshots: ScreenshotsTab()
+        case .recording: RecordingTab()
+        case .annotate: AnnotateTab()
+        case .advanced: AdvancedTab()
+        case .slack: SlackTab()
+        case .ai: AITab()
+        case .about: AboutTab()
+        }
+    }
+}
+
+/// One sidebar entry. The selected one gets the blue accent.
+private struct SidebarRow: View {
+    let title: String
+    let symbol: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 18)
+                Text(title).font(.system(size: 13, weight: .medium))
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .foregroundStyle(selected ? Brand.pool : .white.opacity(0.85))
+            .background(selected ? Brand.pool.opacity(0.14) : (hover ? Color.white.opacity(0.06) : .clear))
+            .overlay(alignment: .leading) { Rectangle().fill(selected ? Brand.pool : .clear).frame(width: 2) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
     }
 }
 
@@ -82,7 +164,7 @@ private struct AITab: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .mtlPane()
     }
 }
 
@@ -145,7 +227,7 @@ private struct SlackTab: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .mtlPane()
         .task { await accounts.refreshIcons() }
     }
 
@@ -221,7 +303,7 @@ private struct GeneralTab: View {
                 }
             }
         }
-        .formStyle(.grouped)
+        .mtlPane()
     }
 
     private func summary(_ parts: [String]) -> String {
@@ -271,7 +353,7 @@ private struct ShortcutsTab: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
+        .mtlPane()
     }
 }
 
@@ -297,7 +379,7 @@ private struct QuickAccessTab: View {
             Toggle("Close after dragging", isOn: Binding(get: { p.qaCloseAfterDrag }, set: { p.qaCloseAfterDrag = $0 }))
             QuickAccessExtras()
         }
-        .formStyle(.grouped)
+        .mtlPane()
     }
 }
 
@@ -338,7 +420,7 @@ private struct ScreenshotsTab: View {
             }
             WallpaperSections()
         }
-        .formStyle(.grouped)
+        .mtlPane()
     }
 }
 
@@ -395,7 +477,7 @@ private struct RecordingTab: View {
             }
             RecordingExtras()
         }
-        .formStyle(.grouped)
+        .mtlPane()
     }
 }
 
@@ -454,9 +536,9 @@ final class RecorderField: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let path = NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6)
-        (recording ? NSColor.controlAccentColor.withAlphaComponent(0.15) : NSColor.controlBackgroundColor).setFill()
+        (recording ? Brand.nsPool.withAlphaComponent(0.15) : NSColor.white.withAlphaComponent(0.08)).setFill()
         path.fill()
-        (recording ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
+        (recording ? Brand.nsPool : NSColor.white.withAlphaComponent(0.18)).setStroke()
         path.stroke()
         let text = recording ? "Press shortcut…" : (combo?.label ?? "None")
         let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12),

@@ -1,19 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// mtl.dev brand colours, shared by the About window.
-enum Brand {
-    static let ink = Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0A / 255)
-    static let pool = Color(red: 0x5B / 255, green: 0xB7 / 255, blue: 0xE2 / 255) // pool-400
-    static let zinc = Color(red: 0xA1 / 255, green: 0xA1 / 255, blue: 0xAA / 255)
-    static let line = Color.white.opacity(0.14)
-
-    /// Condensed bold, close to the Oswald headings on mtl.dev.
-    static func display(_ size: CGFloat) -> Font {
-        Font(NSFont.systemFont(ofSize: size, weight: .bold, width: .condensed))
-    }
-}
-
 /// About window in the mtl.dev style, plus the support links used by the menu.
 @MainActor
 enum About {
