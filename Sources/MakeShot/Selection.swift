@@ -344,6 +344,8 @@ final class OverlayView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         mouse = convert(event.locationInWindow, from: nil)
+        // The window under the frozen overlay can reset the cursor, so set ours again on each move.
+        currentCursor.set()
         needsDisplay = true
     }
 
