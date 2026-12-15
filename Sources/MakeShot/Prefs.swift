@@ -119,6 +119,7 @@ final class Prefs: ObservableObject {
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
             "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
             "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": false, "recordFullResolution": false, "recordFPS": 60,
+            "scaleTo1x": false, "shotBorder": false, "shotBackground": false, "shotBackgroundPreset": 0, "showCoordinates": false,
         ])
     }
 
@@ -149,6 +150,11 @@ final class Prefs: ObservableObject {
     var qaCloseAfterDrag: Bool { get { d.bool(forKey: "qaCloseAfterDrag") } set { set(newValue, "qaCloseAfterDrag") } }
     /// Leave Finder's desktop icons out of screenshots; the wallpaper stays.
     var hideDesktopIcons: Bool { get { d.bool(forKey: "hideDesktopIcons") } set { set(newValue, "hideDesktopIcons") } }
+    var scaleTo1x: Bool { get { d.bool(forKey: "scaleTo1x") } set { set(newValue, "scaleTo1x") } }
+    var shotBorder: Bool { get { d.bool(forKey: "shotBorder") } set { set(newValue, "shotBorder") } }
+    var shotBackground: Bool { get { d.bool(forKey: "shotBackground") } set { set(newValue, "shotBackground") } }
+    var shotBackgroundPreset: Int { get { d.integer(forKey: "shotBackgroundPreset") } set { set(newValue, "shotBackgroundPreset") } }
+    var showCoordinates: Bool { get { d.bool(forKey: "showCoordinates") } set { set(newValue, "showCoordinates") } }
     var showMagnifier: Bool { get { d.bool(forKey: "showMagnifier") } set { set(newValue, "showMagnifier") } }
     /// Include the mouse cursor in screenshots (off by default, like CleanShot X).
     var captureCursor: Bool { get { d.bool(forKey: "captureCursor") } set { set(newValue, "captureCursor") } }
