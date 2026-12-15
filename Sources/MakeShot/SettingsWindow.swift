@@ -316,6 +316,7 @@ private struct ScreenshotsTab: View {
                 Toggle("Ask for name after every capture", isOn: Binding(get: { p.askName }, set: { p.askName = $0 }))
             }
             ScreenshotExtras()
+            CaptureExtrasSettings()
             Section("Cursor") {
                 Toggle("Include the mouse cursor in screenshots", isOn: Binding(get: { p.captureCursor }, set: { p.captureCursor = $0 }))
                 Toggle("Hide desktop icons in screenshots", isOn: Binding(get: { p.hideDesktopIcons }, set: { p.hideDesktopIcons = $0 }))

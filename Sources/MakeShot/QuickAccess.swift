@@ -21,6 +21,7 @@ final class QuickAccess {
             self.cards.removeAll { $0 === card }
             self.layout()
         }
+        card.onResized = { [weak self] in self?.layout() }
         if hidden { hidden = false; cards.forEach { $0.orderFrontRegardless() } }
         cards.insert(card, at: 0)
         layout()
@@ -44,6 +45,14 @@ final class QuickAccess {
         for (card, origin) in zip(cards, origins) {
             card.setFrame(NSRect(origin: origin, size: card.frame.size), display: true, animate: true)
         }
+        // A dot on the newest card, only when there is more than one card to tell apart.
+        for (i, card) in cards.enumerated() { card.setNewest(i == 0 && cards.count > 1) }
+    }
+
+    /// Swipe down on a card: hide all cards until the next capture or the hide shortcut.
+    func hideTemporarily() {
+        guard hasCards, !hidden else { return }
+        toggleHidden()
     }
 
     var hasCards: Bool { !cards.isEmpty }
@@ -73,6 +82,8 @@ final class QuickAccess {
 @MainActor
 final class QuickCard: NSPanel {
     var onClose: (() -> Void)?
+    /// The card size changed (rotate), so the stack must be laid out again.
+    var onResized: (() -> Void)?
     private(set) var shot: Shot
     private var file: URL?
     private let thumb: CardView
@@ -117,17 +128,79 @@ final class QuickCard: NSPanel {
         onClose?()
     }
 
-    func copy() {
+    func setNewest(_ on: Bool) { thumb.isNewest = on }
+
+    func copy(keepOpen: Bool = false) {
         if isVideo, let file {
             // Apps like Slack and Finder take the file itself from the clipboard.
             NSPasteboard.general.clearContents()
             NSPasteboard.general.writeObjects([file as NSURL])
-            Toast.show("Copied video file")
+            Toast.show("Video file copied to clipboard")
         } else {
             Output.copy(shot, file: file, mode: Prefs.shared.copyMode)
-            Toast.show("Copied")
+            Toast.show("Copied to clipboard")
+        }
+        if !keepOpen { onClose?() }
+    }
+
+    // MARK: Image edits from the right-click menu
+
+    /// Replaces the image, resizes the card to the new shape and keeps the saved file in step.
+    private func apply(_ image: CGImage?, scale: CGFloat? = nil) {
+        guard let image else { Toast.show("Could not change the image"); return }
+        shot = Shot(image: image, scale: scale ?? shot.scale, skipsBackground: shot.skipsBackground)
+        if let file, FileManager.default.fileExists(atPath: file.path) { Output.save(shot, to: file) }
+        let size = QuickCard.size(for: shot)
+        thumb.frame = NSRect(origin: .zero, size: size)
+        setContentSize(size)
+        thumb.layoutButtons()
+        thumb.image = Output.nsImage(shot)
+        thumb.needsDisplay = true
+        onResized?()
+    }
+
+    func rotate(clockwise: Bool = true) {
+        apply(ShotProcessor.rotated(shot.image, quarterTurns: clockwise ? 1 : -1))
+    }
+
+    func flipHorizontally() { apply(ShotProcessor.flippedHorizontally(shot.image)) }
+
+    var canScaleTo1x: Bool { !isVideo && shot.scale > 1 }
+
+    func scaleTo1x() {
+        guard canScaleTo1x else { return }
+        apply(ShotProcessor.scaledTo1x(shot.image, scale: shot.scale), scale: 1)
+    }
+
+    func moveToTrash() {
+        if let file, FileManager.default.fileExists(atPath: file.path) {
+            guard (try? FileManager.default.trashItem(at: file, resultingItemURL: nil)) != nil else {
+                Toast.show("Could not move to Trash")
+                return
+            }
+            Toast.show("Moved to Trash")
+        } else {
+            Toast.show("Discarded")
         }
         onClose?()
+    }
+
+    func openInMail() {
+        guard let url = fileForDrag() else { return }
+        guard let service = NSSharingService(named: .composeEmail), service.canPerform(withItems: [url]) else {
+            Toast.show("No mail app found")
+            return
+        }
+        service.perform(withItems: [url])
+    }
+
+    func printImage() {
+        guard !isVideo else { return }
+        let view = NSImageView(frame: NSRect(origin: .zero, size: shot.pointSize))
+        view.image = Output.nsImage(shot)
+        view.imageScaling = .scaleProportionallyUpOrDown
+        Focus.take()
+        NSPrintOperation(view: view).run()
     }
 
     func saveAs() {
@@ -139,7 +212,7 @@ final class QuickCard: NSPanel {
             panel.directoryURL = Output.folder
             guard panel.runModal() == .OK, let url = panel.url else { return }
             try? FileManager.default.removeItem(at: url)
-            if (try? FileManager.default.copyItem(at: file, to: url)) != nil { Toast.show("Saved"); onClose?() }
+            if (try? FileManager.default.copyItem(at: file, to: url)) != nil { Toast.show("Saved \(url.lastPathComponent)"); onClose?() }
             else { Toast.show("Save failed") }
             return
         }
@@ -148,7 +221,7 @@ final class QuickCard: NSPanel {
         panel.nameFieldStringValue = file?.lastPathComponent ?? Output.fileName(for: shot)
         panel.directoryURL = Output.folder
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        if Output.save(shot, to: url) != nil { Toast.show("Saved"); onClose?() }
+        if Output.save(shot, to: url) != nil { Toast.show("Saved \(url.lastPathComponent)"); onClose?() }
     }
 
     /// Writes the card to the save folder. Returns false when it failed.
@@ -160,7 +233,7 @@ final class QuickCard: NSPanel {
         return Output.save(shot) != nil
     }
 
-    func pin() { PinWindow.pin(shot); onClose?() }
+    func pin() { PinWindow.pin(shot); Toast.show("Pinned to the screen"); onClose?() }
 
     func sendToSlack() {
         guard let url = fileForDrag() else { return }
@@ -197,12 +270,13 @@ final class QuickCard: NSPanel {
 
     func annotate() {
         if isVideo, let file { VideoEditorController.open(file); return }
-        Annotator.open(shot) { [weak self] edited in
+        Annotator.open(shot, file: file) { [weak self] edited in
             guard let self else { return }
             self.shot = edited
             // Keep the saved file and the clipboard in step with the edited image.
             if let file = self.file { Output.save(edited, to: file) }
             Output.copy(edited)
+            Toast.show("Copied to clipboard")
             self.thumb.image = Output.nsImage(edited)
             self.thumb.needsDisplay = true
         }
@@ -218,9 +292,13 @@ final class CardView: NSView, NSDraggingSource {
     weak var card: QuickCard?
     var image: NSImage?
     // Internal so previews and tests can show the buttons.
-    var hovering = false { didSet { buttons.forEach { $0.isHidden = !hovering }; needsDisplay = true } }
+    var hovering = false { didSet { (buttons + [trashButton].compactMap { $0 }).forEach { $0.isHidden = !hovering }; needsDisplay = true } }
     private var buttons: [NSButton] = []
+    private(set) var trashButton: NSButton?
     private var downEvent: NSEvent?
+    private var swipe = SwipeDownTracker()
+    /// Subtle dot on the newest card.
+    var isNewest = false { didSet { needsDisplay = true } }
 
     private let isVideo: Bool
 
@@ -232,34 +310,46 @@ final class CardView: NSView, NSDraggingSource {
         layer?.masksToBounds = true
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self))
-        let d: CGFloat = 28, m: CGFloat = 7
         let close = makeButton("xmark", tip: "Close") { [weak self] in self?.card?.onClose?() }
-        close.frame = NSRect(x: m, y: frame.height - d - m, width: d, height: d)
         let pin = video
             ? makeButton("photo.stack", tip: "Export GIF") { [weak self] in self?.card?.exportGIF() }
             : makeButton("pin.fill", tip: "Pin") { [weak self] in self?.card?.pin() }
-        pin.frame = NSRect(x: frame.width - d - m, y: frame.height - d - m, width: d, height: d)
         let edit = video
             ? makeButton("scissors", tip: "Edit video") { [weak self] in self?.card?.annotate() }
             : makeButton("pencil.tip", tip: "Annotate") { [weak self] in self?.card?.annotate() }
-        edit.frame = NSRect(x: frame.width - d - m, y: m, width: d, height: d)
         let finder = makeButton("folder.fill", tip: "Show in Finder") { [weak self] in self?.card?.showInFinder() }
-        finder.frame = NSRect(x: m, y: m, width: d, height: d)
         // Middle row: round icon buttons with tooltips, so the screenshot stays visible.
         let copy = makeButton("doc.on.doc", tip: "Copy", size: 15) { [weak self] in self?.card?.copy() }
         let save = makeButton("square.and.arrow.down", tip: "Save as…", size: 15) { [weak self] in self?.card?.saveAs() }
         let share = makeButton("square.and.arrow.up", tip: "Share…", size: 15) {}
         (share as? ActionButton)?.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
         let slack = makeButton("paperplane", tip: "Send to Slack…", size: 15) { [weak self] in self?.card?.sendToSlack() }
+        buttons = [close, pin, edit, finder, save, copy, share, slack]
+        // Next to Close, red so it is not hit by mistake. The file goes to the Trash, so it can be put back.
+        let trash = makeButton("trash", tip: "Move to Trash") { [weak self] in self?.card?.moveToTrash() }
+        trash.contentTintColor = .systemRed
+        trashButton = trash
+        (buttons + [trash]).forEach { $0.isHidden = true; addSubview($0) }
+        layoutButtons()
+    }
+
+    /// Corner buttons and the middle row, placed for the current card size.
+    func layoutButtons() {
+        guard buttons.count == 8 else { return }
+        let d: CGFloat = 28, m: CGFloat = 7
+        let (close, pin, edit, finder) = (buttons[0], buttons[1], buttons[2], buttons[3])
+        close.frame = NSRect(x: m, y: bounds.height - d - m, width: d, height: d)
+        trashButton?.frame = NSRect(x: m + d + 6, y: bounds.height - d - m, width: d, height: d)
+        pin.frame = NSRect(x: bounds.width - d - m, y: bounds.height - d - m, width: d, height: d)
+        edit.frame = NSRect(x: bounds.width - d - m, y: m, width: d, height: d)
+        finder.frame = NSRect(x: m, y: m, width: d, height: d)
         let big: CGFloat = 38, gap: CGFloat = 10
-        let row = [save, copy, share, slack]
+        let row = Array(buttons[4...])
         let rowWidth = CGFloat(row.count) * big + CGFloat(row.count - 1) * gap
         for (i, b) in row.enumerated() {
-            b.frame = NSRect(x: frame.midX - rowWidth / 2 + CGFloat(i) * (big + gap), y: frame.midY - big / 2, width: big, height: big)
+            b.frame = NSRect(x: bounds.midX - rowWidth / 2 + CGFloat(i) * (big + gap), y: bounds.midY - big / 2, width: big, height: big)
             b.layer?.cornerRadius = big / 2
         }
-        buttons = [close, pin, edit, finder, save, copy, share, slack]
-        buttons.forEach { $0.isHidden = true; addSubview($0) }
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -307,6 +397,11 @@ final class CardView: NSView, NSDraggingSource {
             NSColor.black.withAlphaComponent(0.45).setFill()
             bounds.fill(using: .sourceOver)
         }
+        if isNewest && !hovering {
+            let r = NSRect(x: bounds.midX - 3, y: bounds.maxY - 12, width: 6, height: 6)
+            NSColor.white.withAlphaComponent(0.85).setFill()
+            NSBezierPath(ovalIn: r).fill()
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -317,17 +412,60 @@ final class CardView: NSView, NSDraggingSource {
         m.addItem(ClosureMenuItem(title: "Send to Slack…") { card.sendToSlack() })
         if !card.isVideo {
             m.addItem(ClosureMenuItem(title: "Create GitHub Issue…") { IssueWindow.show(shot: card.shot) })
+            m.addItem(ClosureMenuItem(title: "Print…") { Printing.print(card.shot) })
             m.addItem(ClosureMenuItem(title: "Pin") { card.pin() })
             m.addItem(ClosureMenuItem(title: "Annotate") { card.annotate() })
         }
+        if !card.isVideo {
+            m.addItem(.separator())
+            m.addItem(ClosureMenuItem(title: "Rotate") { card.rotate() })
+            m.addItem(ClosureMenuItem(title: "Flip Horizontally") { card.flipHorizontally() })
+            if card.canScaleTo1x { m.addItem(ClosureMenuItem(title: "Scale Retina to 1x") { card.scaleTo1x() }) }
+        }
         m.addItem(.separator())
         m.addItem(ClosureMenuItem(title: "Show in Finder") { card.showInFinder() })
+        m.addItem(ClosureMenuItem(title: "Open in Mail") { card.openInMail() })
+        m.addItem(ClosureMenuItem(title: "Move to Trash") { card.moveToTrash() })
+        m.addItem(.separator())
         m.addItem(ClosureMenuItem(title: "Close") { card.onClose?() })
+        m.addItem(ClosureMenuItem(title: "Close All") { QuickAccess.shared.closeAll() })
         NSMenu.popUpContextMenu(m, with: event, for: self)
     }
 
-    override func mouseEntered(with event: NSEvent) { hovering = true }
+    // MARK: Hover shortcuts and swipe
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        // The card must be key to receive ⌘C, ⌘S, ⌘W and ⌘E while the mouse is over it.
+        window?.makeKey()
+        window?.makeFirstResponder(self)
+    }
+
     override func mouseExited(with event: NSEvent) { hovering = false }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard hovering, let card, let action = CardShortcut.from(
+            key: event.charactersIgnoringModifiers, command: event.modifierFlags.contains(.command),
+            option: event.modifierFlags.contains(.option)) else { return false }
+        switch action {
+        case .copy(let keepOpen): card.copy(keepOpen: keepOpen)
+        case .save: card.saveAs()
+        case .close: card.onClose?()
+        case .annotate: card.annotate()
+        }
+        return true
+    }
+
+    /// Two finger swipe down on the trackpad hides all cards for now.
+    override func scrollWheel(with event: NSEvent) {
+        guard event.hasPreciseScrollingDeltas else { return }
+        let began = event.phase.contains(.began) || event.phase.contains(.mayBegin)
+        if swipe.add(delta: event.scrollingDeltaY, inverted: event.isDirectionInvertedFromDevice, began: began) {
+            QuickAccess.shared.hideTemporarily()
+        }
+    }
 
     override func mouseDown(with event: NSEvent) {
         downEvent = event

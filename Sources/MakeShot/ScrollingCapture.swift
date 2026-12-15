@@ -10,6 +10,12 @@ final class ScrollingCapture: ObservableObject {
     private var stitcher: Stitcher?
     private var timer: Timer?
     private var busy = false
+    private var axis: ScrollAxis?       // nil until detected (direction "auto")
+    private var pending: CGImage?       // first frame while the direction is unknown
+    private var idleTicks = 0
+    private var autoScrolling = false
+    private var triedHorizontal = false
+    @Published private(set) var hint = "Scroll down slowly"
     private var target: (display: CGDirectDisplayID, rect: CGRect, scale: CGFloat)?
     private var bar: NSPanel?
     private var frame: NSWindow?
@@ -25,6 +31,16 @@ final class ScrollingCapture: ObservableObject {
             self.target = (Capture.displayID(of: screen), rect, screen.backingScaleFactor)
             self.height = 0
             self.stitcher = nil
+            self.pending = nil
+            self.idleTicks = 0
+            self.triedHorizontal = false
+            switch Prefs.shared.scrollDirection {
+            case "vertical": self.axis = .vertical
+            case "horizontal": self.axis = .horizontal
+            default: self.axis = nil
+            }
+            self.autoScrolling = Prefs.shared.autoScroll && ScrollingCapture.ensureAccessibility()
+            self.hint = self.autoScrolling ? "Scrolling for you" : (self.axis == .horizontal ? "Scroll sideways slowly" : "Scroll slowly")
             self.showChrome(screen: screen, rect: rect)
             self.timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { _ in
                 MainActor.assumeIsolated { ScrollingCapture.shared.tick() }
@@ -38,14 +54,57 @@ final class ScrollingCapture: ObservableObject {
         Task { @MainActor in
             defer { self.busy = false }
             guard let shot = try? await Capture.area(display: t.display, rect: t.rect) else { return }
+            var moved = 0
             if self.stitcher == nil {
-                self.stitcher = Stitcher(first: shot.image)
+                if let axis = self.axis {
+                    self.stitcher = Stitcher(first: shot.image, axis: axis)
+                } else if let first = self.pending {
+                    // Direction "auto": the first frame that moved decides.
+                    if let found = Stitcher.detectAxis(previous: first, next: shot.image) {
+                        self.axis = found
+                        self.stitcher = Stitcher(first: first, axis: found)
+                        moved = self.stitcher?.add(shot.image) ?? 0
+                    }
+                } else {
+                    self.pending = shot.image
+                }
             } else {
-                self.stitcher?.add(shot.image)
+                moved = self.stitcher?.add(shot.image) ?? 0
             }
             self.height = Int(CGFloat(self.stitcher?.totalHeight ?? 0) / t.scale)
-            if (self.stitcher?.totalHeight ?? 0) >= Stitcher.maxHeight { self.finish() }
+            if (self.stitcher?.totalHeight ?? 0) >= Stitcher.maxHeight { self.finish(); return }
+            if self.autoScrolling { self.autoStep(moved: moved, target: t) }
         }
+    }
+
+    /// Asks for Accessibility (needed to post scroll events). Returns false when it is missing, and the user scrolls by hand.
+    static func ensureAccessibility() -> Bool {
+        if AXIsProcessTrusted() { return true }
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        Toast.show("Auto-scroll needs Accessibility. Allow MakeShot in System Settings, or scroll by hand.")
+        return false
+    }
+
+    /// Posts one scroll step, or finishes when the content stopped moving.
+    private func autoStep(moved: Int, target t: (display: CGDirectDisplayID, rect: CGRect, scale: CGFloat)) {
+        idleTicks = moved > 0 ? 0 : idleTicks + 1
+        if idleTicks >= 6 {
+            // Nothing moved. With an unknown direction, try sideways once before giving up.
+            if axis == nil, !triedHorizontal { triedHorizontal = true; idleTicks = 0 } else { finish(); return }
+        }
+        let horizontal = axis == .horizontal || (axis == nil && triedHorizontal)
+        let step = ScrollingCapture.scrollStep(areaLength: horizontal ? t.rect.width : t.rect.height)
+        let origin = CGDisplayBounds(t.display).origin
+        let center = CGPoint(x: origin.x + t.rect.midX, y: origin.y + t.rect.midY)
+        CGWarpMouseCursorPosition(center)
+        let dy = horizontal ? 0 : -Int32(step), dx = horizontal ? -Int32(step) : 0
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)?.post(tap: .cghidEventTap)
+    }
+
+    /// Scroll distance per step: about a third of the area, so frames overlap enough to stitch.
+    static func scrollStep(areaLength: CGFloat) -> Int {
+        max(Int(areaLength / 3), 20)
     }
 
     func finish() {
@@ -68,6 +127,8 @@ final class ScrollingCapture: ObservableObject {
         frame?.orderOut(nil)
         frame = nil
         stitcher = nil
+        pending = nil
+        autoScrolling = false
     }
 
     private func showChrome(screen: NSScreen, rect: CGRect) {
@@ -108,7 +169,7 @@ private struct ScrollingBar: View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.down.to.line").foregroundStyle(Brand.pool)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Scroll down slowly").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                Text(sc.hint).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
                 Text("\(sc.height) pt captured").font(.system(size: 11, design: .monospaced)).foregroundStyle(Brand.zinc)
             }
             Button("Cancel") { sc.cancel() }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.8))

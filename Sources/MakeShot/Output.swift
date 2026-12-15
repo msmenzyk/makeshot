@@ -22,19 +22,20 @@ enum Output {
         // DPI metadata makes Retina shots open at their real size in Preview and browsers.
         let dpi = 72 * scale
         var props: [CFString: Any] = [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi]
-        if type == .jpeg || type == .heic { props[kCGImageDestinationLossyCompressionQuality] = 0.9 }
+        if type == .jpeg || type == .heic { props[kCGImageDestinationLossyCompressionQuality] = type == .jpeg ? Prefs.shared.jpegQuality : 0.9 }
         CGImageDestinationAddImage(dest, image, props as CFDictionary)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
     static func fileName(for shot: Shot) -> String {
-        Prefs.shared.fileName(retina: shot.scale > 1)
+        Prefs.shared.fileName(retina: shot.scale > 1, app: CaptureContext.app, title: CaptureContext.title, counter: NameCounter.next)
     }
 
     /// Writes the image into the save folder (or `url`) and returns its URL.
     @discardableResult
     static func save(_ shot: Shot, to url: URL? = nil) -> URL? {
         let target = url ?? uniqueURL(folder.appendingPathComponent(fileName(for: shot)))
+        defer { if url == nil { NameCounter.advance() } }
         let type = ImageFormat.from(extension: target.pathExtension).utType
         let fm = FileManager.default
         // createFile reports failure as a Bool, so no catch is needed here.

@@ -6,6 +6,9 @@ struct Shot {
     let image: CGImage
     let scale: CGFloat // pixels per point, used to keep drag and pin sizes right
     var skipsBackground = false // Shift held while capturing
+    var clipboardOnly = false // Ctrl held when the selection ended: copy, no file
+    /// Window shot without wallpaper (padding kept transparent), so the editor can change the background later.
+    var windowRaw: CGImage?
     var pointSize: NSSize { NSSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale) }
 }
 
@@ -138,7 +141,13 @@ final class OverlayView: NSView {
     var frozen: CGImage!
     var scale: CGFloat = 2
     var screenOrigin: NSPoint = .zero
-    var mode: SelectMode = .area { didSet { needsDisplay = true } }
+    var mode: SelectMode = .area {
+        didSet {
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+            currentCursor.set()
+        }
+    }
     var allowWindowMode = true
     var picksRect = false
     var windows: [(id: CGWindowID, frame: NSRect)] = []
@@ -161,8 +170,39 @@ final class OverlayView: NSView {
         tracking = t
     }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+    override func cursorUpdate(with event: NSEvent) { currentCursor.set() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: currentCursor) }
+
+    /// Crosshair for an area, a camera for a window (like the macOS screenshot tool).
+    private var currentCursor: NSCursor { mode == .window ? Self.cameraCursor : .crosshair }
+
+    /// A dark camera symbol on a white outline, so it reads on light and dark windows.
+    static let cameraCursor: NSCursor = {
+        let size = NSSize(width: 28, height: 24)
+        let config = NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        guard let symbol = NSImage(systemSymbolName: "camera.fill", accessibilityDescription: "Capture window")?
+            .withSymbolConfiguration(config) else { return .crosshair }
+        let image = NSImage(size: size, flipped: false) { rect in
+            let r = NSRect(x: (rect.width - symbol.size.width) / 2, y: (rect.height - symbol.size.height) / 2,
+                           width: symbol.size.width, height: symbol.size.height)
+            // White outline: the symbol drawn in white a little around, then the dark symbol on top.
+            for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)] {
+                tinted(symbol, .white).draw(in: r.offsetBy(dx: dx, dy: dy))
+            }
+            tinted(symbol, NSColor(white: 0.12, alpha: 1)).draw(in: r)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
+    }()
+
+    private static func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
+        NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+    }
 
     private var selection: NSRect? {
         guard let s = start, let c = current else { return nil }
@@ -218,7 +258,8 @@ final class OverlayView: NSView {
 
         if allowWindowMode {
             let verb = picksRect ? "to record" : "to select"
-            let hint = mode == .area ? "Drag \(verb) · Space: window · Esc: cancel" : "Click a window \(verb) · Space: area · Esc: cancel"
+            let ratio = picksRect && mode == .area ? " · R: ratio \(RecExtraPrefs.aspect.label) · ⇧: 1:1" : ""
+            let hint = mode == .area ? "Drag \(verb)\(ratio) · Space: window · Esc: cancel" : "Click a window \(verb) · Space: area · Esc: cancel"
             drawPill(hint, at: NSPoint(x: bounds.midX, y: 40), centered: true)
         }
     }
@@ -303,6 +344,8 @@ final class OverlayView: NSView {
 
     override func mouseMoved(with event: NSEvent) {
         mouse = convert(event.locationInWindow, from: nil)
+        // The window under the frozen overlay can reset the cursor, so set ours again on each move.
+        currentCursor.set()
         needsDisplay = true
     }
 
@@ -317,7 +360,12 @@ final class OverlayView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         guard mode == .area else { return }
-        current = convert(event.locationInWindow, from: nil)
+        var p = convert(event.locationInWindow, from: nil)
+        // Recording: Shift keeps 1:1, otherwise the ratio picked with R (see RecExtraPrefs.aspect).
+        if picksRect, let s = start, let ratio = event.modifierFlags.contains(.shift) ? 1 : RecExtraPrefs.aspect.value {
+            p = AspectRatio.constrain(start: s, to: p, ratio: ratio)
+        }
+        current = p
         mouse = current
         needsDisplay = true
     }
@@ -333,6 +381,7 @@ final class OverlayView: NSView {
             if picksRect { owner?.onPick?(r); return }
             var shot = cropFrozen(r)
             shot?.skipsBackground = event.modifierFlags.contains(.shift)
+            shot?.clipboardOnly = event.modifierFlags.contains(.control)
             owner?.onFinish?(shot)
         case .window:
             guard let w = hoveredWindow else { return }
@@ -350,6 +399,7 @@ final class OverlayView: NSView {
                     let composed = Wallpaper.compose(window: img, scale: s, settings: WallpaperSettings.load(), transparent: transparent, screen: windowScreen)
                     var shot = Shot(image: composed, scale: s)
                     shot.skipsBackground = skip
+                    shot.windowRaw = img
                     finish?(shot)
                 } else {
                     NSLog("MakeShot: live window capture failed, using the frozen screen")
@@ -369,13 +419,31 @@ final class OverlayView: NSView {
         return frozen.cropping(to: px).map { Shot(image: $0, scale: scale) }
     }
 
+    /// Arrow keys move the cursor (and the selection corner while dragging) by 1 point, 10 with Shift.
+    private func nudge(keyCode: Int, shift: Bool) {
+        guard mode == .area, let v = ArrowNudge.delta(keyCode: keyCode, shift: shift) else { return }
+        let base = mouse ?? convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        let p = ArrowNudge.moved(base, by: v, in: bounds)
+        mouse = p
+        if start != nil { current = p }
+        // Move the real pointer too. CG wants global coordinates with a top-left origin.
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? bounds.height
+        CGWarpMouseCursorPosition(CGPoint(x: p.x + screenOrigin.x, y: primaryHeight - (p.y + screenOrigin.y)))
+        needsDisplay = true
+    }
+
     override func keyDown(with event: NSEvent) {
         switch Int(event.keyCode) {
         case 53: // Esc
             owner?.onFinish?(nil)
+        case 15 where picksRect && mode == .area: // R: next aspect ratio
+            RecExtraPrefs.aspect = RecExtraPrefs.aspect.next
+            needsDisplay = true
         case 49 where allowWindowMode: // Space
             start = nil; current = nil
             owner?.onModeChange?(mode == .area ? .window : .area)
+        case let code where ArrowNudge.delta(keyCode: code, shift: false) != nil:
+            nudge(keyCode: code, shift: event.modifierFlags.contains(.shift))
         default:
             super.keyDown(with: event)
         }

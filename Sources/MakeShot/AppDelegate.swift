@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         AppExtras.checkForUpdatesIfDue()
         RecordingController.shared.onStateChange = { [weak self] on in self?.recordingChanged(on) }
         applyShortcuts()
+        RecordingRecovery.offer()
         if !ScreenPermission.granted { ScreenPermission.ask() }
 
         // `open MakeShot.app --args --annotate <file>` opens a file straight in the editor (handy for testing).
@@ -164,6 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
+            // Finder "Open With" and drops on the Dock icon send plain files.
+            if url.isFileURL { openFile(url); continue }
             // Nothing from the link is shown or run before links are allowed.
             guard let cmd = URLCommands.parse(url) else {
                 if Prefs.shared.urlSchemeAllowed { Toast.show("Unknown makeshot:// link") }
@@ -179,6 +182,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         }
     }
 
+    /// Images open in the editor, videos in the video editor.
+    private func openFile(_ url: URL) {
+        let type = try? url.resourceValues(forKeys: [.contentTypeKey]).contentType
+        switch OpenWith.kind(of: type) {
+        case .image: annotate(url)
+        case .video: VideoEditorController.open(url)
+        case nil: Toast.show("MakeShot can't open \(url.lastPathComponent)")
+        }
+    }
+
     /// Opening MakeShot again (Finder, Spotlight, Raycast) shows Settings, in case the menu bar icon is hidden.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         SettingsWindow.show()
@@ -186,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     }
 
     private func run(_ action: HotKeyAction) {
+        CaptureContext.refresh()
         switch action {
         case .area: captureArea()
         case .window: captureWindow()
@@ -201,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         case .qaCloseAll: QuickAccess.shared.closeAll()
         case .qaToggle: QuickAccess.shared.toggleHidden()
         case .restoreLast: restoreLastCapture()
-        case .openHistory: showHistoryMenu()
+        case .openHistory: HistoryWindowController.show()
         case .togglePins:
             if PinWindow.hasPins { Toast.show(PinWindow.toggleVisibility() ? "Pins shown" : "Pins hidden") } else { Toast.show("No pins") }
         case .closePins: PinWindow.closeAll()
@@ -209,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         case .pinImage: pinImageFile()
         case .copyArea: captureAreaOnly { shot in
             Output.copy(shot)
-            Toast.show("Copied")
+            Toast.show("Copied to clipboard")
         }
         case .saveArea: captureAreaOnly { [weak self] shot in
             guard let file = Output.save(shot) else { return }
@@ -261,7 +275,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         sub.delegate = self
         recent.submenu = sub
         menu.addItem(recent)
+        menu.addItem(item("Capture History…", #selector(openHistoryWindow), symbol: "square.grid.2x2"))
         menu.addItem(item("Pin Last Capture", #selector(pinLast), symbol: "pin"))
+        menu.addItem(item("Unlock Pins", #selector(unlockPins), symbol: "lock.open"))
         menu.addItem(item("Annotate Last Capture", #selector(annotateLast), symbol: "pencil.tip.crop.circle"))
         menu.addItem(item("Annotate Image…", #selector(annotateFile), symbol: "photo.badge.plus"))
         menu.addItem(item("Send Last Capture to Slack…", #selector(slackLast), symbol: "paperplane"))
@@ -356,7 +372,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
         Task { @MainActor in
             do {
-                handle(Shot(image: try await Capture.screen(screen, cursor: prefs.captureCursor, hideDesktopIcons: prefs.hideDesktopIcons), scale: screen.backingScaleFactor))
+                let full = try await Capture.screen(screen, cursor: prefs.captureCursor, hideDesktopIcons: prefs.hideDesktopIcons)
+                handle(Shot(image: NotchCrop.apply(to: full, screen: screen), scale: screen.backingScaleFactor))
             } catch {
                 NSLog("MakeShot: full screen capture failed: \(error)")
                 ScreenPermission.captureFailed()
@@ -417,6 +434,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         SelectionController.start(mode: .area, allowWindowMode: false) { shot in
             guard let shot else { return }
             Task { @MainActor in
+                let codes = await OCR.qrPayloads(shot.image)
+                if !codes.isEmpty {
+                    Output.copy(text: codes.joined(separator: "\n"))
+                    let first = codes[0]
+                    if let url = OCR.qrURL(first) {
+                        Toast.show("QR code copied. Click to open \(url.host ?? "link")") { NSWorkspace.shared.open(url) }
+                    } else {
+                        Toast.show("QR code copied: \(first.prefix(40))")
+                    }
+                    return
+                }
                 guard let lines = await OCR.recognizeLines(shot.image, language: Prefs.shared.ocrLanguage) else {
                     Toast.show("Text recognition failed")
                     return
@@ -452,6 +480,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         guard let raw else { return }
         let shot = edited ? raw : ShotProcessor.process(raw)
         lastShot = shot
+        if shot.clipboardOnly {
+            Output.copy(shot)
+            Toast.show("Copied to clipboard")
+            return
+        }
         guard prefs.askName else { finish(shot, name: nil, edited: edited); return }
         NamePrompt.ask(defaultName: Output.fileName(for: shot)) { [weak self] name in self?.finish(shot, name: name, edited: edited) }
     }
@@ -466,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
                   let kept = Output.save(shot, to: url) {
             History.shared.add(kept, video: false)
         }
-        if prefs.afterCopy { Output.copy(shot, file: file, mode: prefs.copyMode) }
+        if prefs.afterCopy { Output.copy(shot, file: file, mode: prefs.copyMode); Toast.show("Copied to clipboard") }
         if prefs.playSounds { prefs.shutterSound.soundName.flatMap { NSSound(named: $0) }?.play() }
         if !edited && prefs.afterPin { PinWindow.pin(shot) }
         if !edited && prefs.afterAnnotate { annotateLast() }
@@ -499,13 +532,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         fillHistory(menu)
     }
 
-    /// Pops the recent captures list up at the mouse, for the Open Capture History shortcut.
-    private func showHistoryMenu() {
-        let menu = NSMenu(title: "Recent Captures")
-        fillHistory(menu)
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
     /// Reopens the newest capture from history in a Quick Access card.
     private func restoreLastCapture() {
         guard let item = History.shared.recent.first else { Toast.show("No captures yet"); return }
@@ -525,7 +551,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     @objc private func pinImageFile() {
         Focus.take()
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
+        panel.allowedContentTypes = [.image, ProjectStore.type]
         panel.directoryURL = Output.folder
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let shot = AppDelegate.loadShot(url) else { Toast.show("Can't open \(url.lastPathComponent)"); return }
@@ -534,7 +560,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     private func fillHistory(_ menu: NSMenu) {
         menu.removeAllItems()
-        let items = History.shared.recent
+        let items = Array(History.shared.recent.prefix(History.menuLimit))
         if items.isEmpty {
             menu.addItem(NSMenuItem(title: "No captures yet", action: nil, keyEquivalent: ""))
             return
@@ -565,6 +591,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     }
 
     @objc private func clearHistory() { History.shared.clear() }
+    @objc private func openHistoryWindow() { HistoryWindowController.show() }
+
+    @objc private func unlockPins() {
+        if PinWindow.hasLockedPins { PinWindow.unlockAll(); Toast.show("Pins unlocked") } else { Toast.show("No locked pins") }
+    }
 
     @objc private func pinLast() {
         if let s = lastShot { PinWindow.pin(s) } else { Toast.show("Nothing captured yet") }
@@ -596,13 +627,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     /// Opens an image file in the editor. Done writes the result back to the same file.
     func annotate(_ url: URL) {
+        // An editable project: every shape is still there. Done writes the project back to the same package.
+        if url.pathExtension == ProjectStore.ext {
+            guard let p = ProjectStore.load(url) else {
+                Toast.show("Can't open \(url.lastPathComponent)")
+                return
+            }
+            Annotator.open(Shot(image: p.base, scale: p.scale), project: p, projectURL: url) { Output.copy($0); Toast.show("Copied to clipboard") }
+            return
+        }
         guard let shot = AppDelegate.loadShot(url) else {
             Toast.show("Can't open \(url.lastPathComponent)")
             return
         }
-        Annotator.open(shot) { edited in
+        Annotator.open(shot, file: url) { edited in
             Output.save(edited, to: url)
             Output.copy(edited)
+            Toast.show("Copied to clipboard")
         }
     }
 
