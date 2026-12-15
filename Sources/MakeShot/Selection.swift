@@ -141,7 +141,13 @@ final class OverlayView: NSView {
     var frozen: CGImage!
     var scale: CGFloat = 2
     var screenOrigin: NSPoint = .zero
-    var mode: SelectMode = .area { didSet { needsDisplay = true } }
+    var mode: SelectMode = .area {
+        didSet {
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+            currentCursor.set()
+        }
+    }
     var allowWindowMode = true
     var picksRect = false
     var windows: [(id: CGWindowID, frame: NSRect)] = []
@@ -164,8 +170,39 @@ final class OverlayView: NSView {
         tracking = t
     }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+    override func cursorUpdate(with event: NSEvent) { currentCursor.set() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: currentCursor) }
+
+    /// Crosshair for an area, a camera for a window (like the macOS screenshot tool).
+    private var currentCursor: NSCursor { mode == .window ? Self.cameraCursor : .crosshair }
+
+    /// A dark camera symbol on a white outline, so it reads on light and dark windows.
+    static let cameraCursor: NSCursor = {
+        let size = NSSize(width: 28, height: 24)
+        let config = NSImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        guard let symbol = NSImage(systemSymbolName: "camera.fill", accessibilityDescription: "Capture window")?
+            .withSymbolConfiguration(config) else { return .crosshair }
+        let image = NSImage(size: size, flipped: false) { rect in
+            let r = NSRect(x: (rect.width - symbol.size.width) / 2, y: (rect.height - symbol.size.height) / 2,
+                           width: symbol.size.width, height: symbol.size.height)
+            // White outline: the symbol drawn in white a little around, then the dark symbol on top.
+            for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5)] {
+                tinted(symbol, .white).draw(in: r.offsetBy(dx: dx, dy: dy))
+            }
+            tinted(symbol, NSColor(white: 0.12, alpha: 1)).draw(in: r)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
+    }()
+
+    private static func tinted(_ image: NSImage, _ color: NSColor) -> NSImage {
+        NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            color.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+    }
 
     private var selection: NSRect? {
         guard let s = start, let c = current else { return nil }
