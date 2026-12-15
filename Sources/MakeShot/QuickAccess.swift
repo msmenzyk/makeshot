@@ -135,10 +135,10 @@ final class QuickCard: NSPanel {
             // Apps like Slack and Finder take the file itself from the clipboard.
             NSPasteboard.general.clearContents()
             NSPasteboard.general.writeObjects([file as NSURL])
-            Toast.show("Copied video file")
+            Toast.show("Video file copied to clipboard")
         } else {
             Output.copy(shot, file: file, mode: Prefs.shared.copyMode)
-            Toast.show("Copied")
+            Toast.show("Copied to clipboard")
         }
         if !keepOpen { onClose?() }
     }
@@ -179,6 +179,8 @@ final class QuickCard: NSPanel {
                 return
             }
             Toast.show("Moved to Trash")
+        } else {
+            Toast.show("Discarded")
         }
         onClose?()
     }
@@ -210,7 +212,7 @@ final class QuickCard: NSPanel {
             panel.directoryURL = Output.folder
             guard panel.runModal() == .OK, let url = panel.url else { return }
             try? FileManager.default.removeItem(at: url)
-            if (try? FileManager.default.copyItem(at: file, to: url)) != nil { Toast.show("Saved"); onClose?() }
+            if (try? FileManager.default.copyItem(at: file, to: url)) != nil { Toast.show("Saved \(url.lastPathComponent)"); onClose?() }
             else { Toast.show("Save failed") }
             return
         }
@@ -219,7 +221,7 @@ final class QuickCard: NSPanel {
         panel.nameFieldStringValue = file?.lastPathComponent ?? Output.fileName(for: shot)
         panel.directoryURL = Output.folder
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        if Output.save(shot, to: url) != nil { Toast.show("Saved"); onClose?() }
+        if Output.save(shot, to: url) != nil { Toast.show("Saved \(url.lastPathComponent)"); onClose?() }
     }
 
     /// Writes the card to the save folder. Returns false when it failed.
@@ -231,7 +233,7 @@ final class QuickCard: NSPanel {
         return Output.save(shot) != nil
     }
 
-    func pin() { PinWindow.pin(shot); onClose?() }
+    func pin() { PinWindow.pin(shot); Toast.show("Pinned to the screen"); onClose?() }
 
     func sendToSlack() {
         guard let url = fileForDrag() else { return }
