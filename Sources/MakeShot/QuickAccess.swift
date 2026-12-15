@@ -21,6 +21,7 @@ final class QuickAccess {
             self.cards.removeAll { $0 === card }
             self.layout()
         }
+        if hidden { hidden = false; cards.forEach { $0.orderFrontRegardless() } }
         cards.insert(card, at: 0)
         layout()
         card.orderFrontRegardless()
@@ -30,16 +31,42 @@ final class QuickAccess {
         }
     }
 
+    private var hidden = false
+
     private func layout() {
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
-        let vf = screen.visibleFrame
-        var y = vf.minY + 16
-        for card in cards {
-            let size = card.frame.size
-            let x = Prefs.shared.qaLeft ? vf.minX + 16 : vf.maxX - size.width - 16
-            card.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: true, animate: true)
-            y += size.height + 12
+        let screens = NSScreen.screens
+        let idx = QuickAccessLayout.screenIndex(frames: screens.map(\.frame), mouse: NSEvent.mouseLocation,
+                                                followCursor: Prefs.shared.qaActiveScreen)
+        let screen = screens.indices.contains(idx) ? screens[idx] : NSScreen.main!
+        let sizes = cards.map { $0.frame.size }
+        let origins = QuickAccessLayout.origins(sizes: sizes, in: screen.visibleFrame,
+                                                left: Prefs.shared.qaLeft, top: Prefs.shared.qaTop)
+        for (card, origin) in zip(cards, origins) {
+            card.setFrame(NSRect(origin: origin, size: card.frame.size), display: true, animate: true)
         }
+    }
+
+    var hasCards: Bool { !cards.isEmpty }
+
+    /// Hide or show all cards without closing them.
+    func toggleHidden() {
+        guard hasCards else { return }
+        hidden.toggle()
+        cards.forEach { hidden ? $0.orderOut(nil) : $0.orderFrontRegardless() }
+    }
+
+    func closeAll() {
+        for card in cards { card.orderOut(nil) }
+        cards.removeAll()
+        hidden = false
+    }
+
+    /// Saves every card to the save folder, then closes them.
+    func saveAll() {
+        guard hasCards else { return }
+        let saved = cards.filter { $0.saveToFolder() }.count
+        Toast.show(saved == cards.count ? "Saved \(saved)" : "Saved \(saved) of \(cards.count)")
+        closeAll()
     }
 }
 
@@ -70,10 +97,7 @@ final class QuickCard: NSPanel {
     }
 
     private static func size(for shot: Shot) -> NSSize {
-        let w: CGFloat = 288 // 20% bigger than the first version
-        let aspect = shot.pointSize.height / max(shot.pointSize.width, 1)
-        // Tall enough for the four action buttons in the middle.
-        return NSSize(width: w, height: max(132, min(240, w * aspect)))
+        QuickAccessLayout.cardSize(aspect: shot.pointSize.height / max(shot.pointSize.width, 1), scale: Prefs.shared.qaScale)
     }
 
     override var canBecomeKey: Bool { true }
@@ -119,11 +143,22 @@ final class QuickCard: NSPanel {
         if Output.save(shot, to: url) != nil { Toast.show("Saved"); onClose?() }
     }
 
+    /// Writes the card to the save folder. Returns false when it failed.
+    func saveToFolder() -> Bool {
+        if isVideo, let file {
+            let target = Output.uniqueURL(Output.folder.appendingPathComponent(file.lastPathComponent))
+            return (try? FileManager.default.copyItem(at: file, to: target)) != nil
+        }
+        return Output.save(shot) != nil
+    }
+
     func pin() { PinWindow.pin(shot); onClose?() }
 
     func sendToSlack() {
         guard let url = fileForDrag() else { return }
-        SlackSendWindow.show(file: url) { [weak self] in self?.onClose?() }
+        SlackSendWindow.show(file: url) { [weak self] in
+            if Prefs.shared.qaCloseAfterSend { self?.onClose?() }
+        }
     }
 
     /// Classic macOS share menu (AirDrop, Mail, Messages, Notes and apps with a share extension).

@@ -11,7 +11,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 - Capture an area, a window (with shadow) or the full screen. The area overlay freezes the screen; Space switches to window mode. Open menus can be captured too.
 - Screen recording of an area or a window to MP4, with a red frame around it and a stop button with a timer in the menu bar. One click turns it into a GIF.
 - OCR: select an area and the text (Polish and English) goes to the clipboard.
-- Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder.
+- Quick Access card after each capture: copy, save as, drag into any app, pin, annotate, show in Finder. Settings: corner, active screen, size, close after Slack send; shortcuts to save all, close all and hide overlays.
 - Send a screenshot or recording to a Slack channel or person: pick the workspace, the channel and send. Works with several workspaces (Settings → Slack; tokens stay in your Keychain).
 - Share menu (AirDrop, Mail, Messages, Notes).
 - Pin a screenshot above all windows.

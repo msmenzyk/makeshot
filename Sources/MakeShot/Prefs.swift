@@ -53,6 +53,7 @@ struct KeyCombo: Codable, Equatable {
 
 enum HotKeyAction: String, CaseIterable, Identifiable {
     case area, window, fullscreen, ocr, record, previousArea, timer, allInOne, agent, scrolling
+    case qaSaveAll, qaCloseAll, qaToggle
     var id: String { rawValue }
 
     var title: String {
@@ -67,6 +68,9 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .allInOne: "All-In-One"
         case .agent: "Capture for Agent (copy path)"
         case .scrolling: "Scrolling Capture"
+        case .qaSaveAll: "Save All Overlays"
+        case .qaCloseAll: "Close All Overlays"
+        case .qaToggle: "Hide or Show Overlays"
         }
     }
 
@@ -82,6 +86,9 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .allInOne: "square.grid.2x2"
         case .agent: "terminal"
         case .scrolling: "arrow.up.and.down.text.horizontal"
+        case .qaSaveAll: "square.and.arrow.down.on.square"
+        case .qaCloseAll: "xmark.square"
+        case .qaToggle: "eye.slash"
         }
     }
 
@@ -95,7 +102,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .ocr: return KeyCombo(key: kVK_ANSI_2, mods: m)
         case .record: return KeyCombo(key: kVK_ANSI_5, mods: m)
         case .previousArea: return KeyCombo(key: kVK_ANSI_6, mods: m)
-        case .timer: return nil
+        case .timer, .qaSaveAll, .qaCloseAll, .qaToggle: return nil
         case .allInOne: return KeyCombo(key: kVK_ANSI_1, mods: m)
         case .agent: return KeyCombo(key: kVK_ANSI_A, mods: m)
         case .scrolling: return KeyCombo(key: kVK_ANSI_7, mods: m)
@@ -117,7 +124,7 @@ final class Prefs: ObservableObject {
             "afterQuickAccess": true, "afterCopy": true, "afterSave": true,
             "playSounds": true, "format": "png", "nameTemplate": "MakeShot %y-%m-%d at %H.%M.%S",
             "utcTime": false, "retinaSuffix": false, "windowShadow": true,
-            "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0,
+            "qaLeft": true, "qaCloseAfterDrag": true, "qaAutoClose": 0, "qaTop": false, "qaActiveScreen": true, "qaScale": 1.0, "qaCloseAfterSend": true,
             "recordCursor": true, "issueModel": "claude-haiku-5-5", "issueRepos": "", "lastIssueRepo": "", "agentAccess": false, "pinRounded": true, "pinBorder": true, "pinShadow": true, "pinOpacity": 1.0, "ocrKeepLineBreaks": true, "ocrDetectLinks": true, "keepHistory": true, "urlSchemeAllowed": false, "urlSchemeDecided": false, "recordSystemAudio": false, "recordMicrophone": false, "recordHighlightClicks": false, "recordShowKeystrokes": false, "recordShowAllKeys": false, "recordCountdown": 3, "captureCursor": false, "hideDesktopIcons": false, "showMagnifier": false, "recordFullResolution": false, "recordFPS": 60,
         ])
     }
@@ -190,6 +197,12 @@ final class Prefs: ObservableObject {
     var recordFullResolution: Bool { get { d.bool(forKey: "recordFullResolution") } set { set(newValue, "recordFullResolution") } }
     var recordFPS: Int { get { d.integer(forKey: "recordFPS") } set { set(newValue, "recordFPS") } }
 
+    var qaTop: Bool { get { d.bool(forKey: "qaTop") } set { set(newValue, "qaTop") } }
+    /// Show the cards on the screen where the cursor is, not always on the main screen.
+    var qaActiveScreen: Bool { get { d.bool(forKey: "qaActiveScreen") } set { set(newValue, "qaActiveScreen") } }
+    /// Card size factor, 1.0 is the default width.
+    var qaScale: Double { get { QuickAccessLayout.clampedScale(d.double(forKey: "qaScale")) } set { set(newValue, "qaScale") } }
+    var qaCloseAfterSend: Bool { get { d.bool(forKey: "qaCloseAfterSend") } set { set(newValue, "qaCloseAfterSend") } }
     /// Seconds before a Quick Access card closes by itself; 0 means never.
     var qaAutoClose: Int { get { d.integer(forKey: "qaAutoClose") } set { set(newValue, "qaAutoClose") } }
 

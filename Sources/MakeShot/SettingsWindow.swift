@@ -273,10 +273,20 @@ private struct QuickAccessTab: View {
 
     var body: some View {
         Form {
-            Picker("Position", selection: Binding(get: { p.qaLeft }, set: { p.qaLeft = $0 })) {
-                Text("Bottom left").tag(true)
-                Text("Bottom right").tag(false)
+            Picker("Horizontal position", selection: Binding(get: { p.qaLeft }, set: { p.qaLeft = $0 })) {
+                Text("Left").tag(true)
+                Text("Right").tag(false)
             }
+            Picker("Vertical position", selection: Binding(get: { p.qaTop }, set: { p.qaTop = $0 })) {
+                Text("Bottom").tag(false)
+                Text("Top").tag(true)
+            }
+            Toggle("Show on the screen with the cursor", isOn: Binding(get: { p.qaActiveScreen }, set: { p.qaActiveScreen = $0 }))
+            HStack {
+                Text("Overlay size")
+                Slider(value: Binding(get: { p.qaScale }, set: { p.qaScale = $0 }), in: QuickAccessLayout.scaleRange)
+            }
+            Toggle("Close after sending to Slack", isOn: Binding(get: { p.qaCloseAfterSend }, set: { p.qaCloseAfterSend = $0 }))
             Toggle("Close after dragging", isOn: Binding(get: { p.qaCloseAfterDrag }, set: { p.qaCloseAfterDrag = $0 }))
             Picker("Close automatically", selection: Binding(get: { p.qaAutoClose }, set: { p.qaAutoClose = $0 })) {
                 Text("Never").tag(0)
