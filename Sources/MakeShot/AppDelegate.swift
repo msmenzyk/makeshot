@@ -525,7 +525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
     @objc private func pinImageFile() {
         Focus.take()
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]
+        panel.allowedContentTypes = [.image, ProjectStore.type]
         panel.directoryURL = Output.folder
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let shot = AppDelegate.loadShot(url) else { Toast.show("Can't open \(url.lastPathComponent)"); return }
@@ -596,11 +596,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
 
     /// Opens an image file in the editor. Done writes the result back to the same file.
     func annotate(_ url: URL) {
+        // An editable project: every shape is still there. Done writes the project back to the same package.
+        if url.pathExtension == ProjectStore.ext {
+            guard let p = ProjectStore.load(url) else {
+                Toast.show("Can't open \(url.lastPathComponent)")
+                return
+            }
+            Annotator.open(Shot(image: p.base, scale: p.scale), project: p, projectURL: url) { Output.copy($0) }
+            return
+        }
         guard let shot = AppDelegate.loadShot(url) else {
             Toast.show("Can't open \(url.lastPathComponent)")
             return
         }
-        Annotator.open(shot) { edited in
+        Annotator.open(shot, file: url) { edited in
             Output.save(edited, to: url)
             Output.copy(edited)
         }

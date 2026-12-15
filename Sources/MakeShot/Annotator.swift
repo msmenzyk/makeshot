@@ -7,6 +7,10 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     private static var open: [Annotator] = []
 
     private let shot: Shot
+    /// The exported file this edit belongs to. Its project is kept next to the app data so it can be reopened.
+    private let file: URL?
+    /// A `.makeshot` package the user chose: Done and ⌘S write the project there.
+    private var projectURL: URL?
     private let onDone: (Shot) -> Void
     private let canvas: AnnotateCanvas
     private let scroll = NSScrollView()
@@ -16,14 +20,32 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     private var toolControl: NSSegmentedControl!
     private var undoButton: NSButton!
     private var redoButton: NSButton!
+    private var lockButton: NSButton?
     private var finishing = false
 
     // Tools shown in the toolbar, in order. Background sits apart at the end.
     private let tools: [Tool] = [.select, .arrow, .line, .rect, .filledRect, .ellipse, .pencil, .text, .counter,
-                                 .highlight, .pixelate, .spotlight, .crop, .background]
+                                 .highlight, .pixelate, .spotlight, .crop, .resize, .background]
 
-    static func open(_ shot: Shot, onDone: @escaping (Shot) -> Void) {
-        let a = Annotator(shot: shot, onDone: onDone)
+    /// With `project` (or a stored project for `file`), the editor starts with the original picture and every mark editable.
+    static func open(_ shot: Shot, file: URL? = nil, project: Project? = nil, projectURL: URL? = nil, onDone: @escaping (Shot) -> Void) {
+        var project = project
+        if project == nil, let file {
+            project = ProjectStore.project(for: file, resultSize: CGSize(width: shot.image.width, height: shot.image.height))
+        }
+        var base = shot
+        if let project {
+            base = Shot(image: project.base, scale: project.scale)
+            base.windowRaw = project.windowRaw
+        }
+        let a = Annotator(shot: base, file: file, onDone: onDone)
+        a.projectURL = projectURL
+        if let project {
+            a.canvas.state = project.state
+            a.canvas.isLocked = project.locked
+            a.lockButton?.state = project.locked ? .on : .off
+            a.bar.refresh()
+        }
         open.append(a)
         Focus.take()
         a.window?.makeKeyAndOrderFront(nil)
@@ -31,8 +53,9 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         a.zoomToFit()
     }
 
-    private init(shot: Shot, onDone: @escaping (Shot) -> Void) {
+    private init(shot: Shot, file: URL?, onDone: @escaping (Shot) -> Void) {
         self.shot = shot
+        self.file = file
         self.onDone = onDone
         canvas = AnnotateCanvas(shot: shot)
 
@@ -209,7 +232,11 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
             let redact = iconButton("eye.slash", tip: "Redact emails, keys and numbers with black boxes") { [weak self] in self?.redact() }
             let addShot = iconButton("camera.viewfinder", tip: "Add New Screenshot  ⇧⌘I") { [weak self] in self?.canvasRequestsAddCapture() }
             let addFile = iconButton("photo.badge.plus", tip: "Add Screenshot From File  ⌘I") { [weak self] in self?.canvasRequestsAddFile() }
-            item.view = NSStackView(views: [undoButton, redoButton, redact, addShot, addFile])
+            let lock = iconButton("lock.open", tip: "Lock canvas: no edits, only looking and panning") { [weak self] in self?.toggleLock() }
+            lock.setButtonType(.pushOnPushOff)
+            lock.alternateImage = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: "Unlock canvas")
+            lockButton = lock
+            item.view = NSStackView(views: [undoButton, redoButton, redact, addShot, addFile, buildMoreMenu(), lock])
         case Item.actions:
             let save = textButton("Save as…") { [weak self] in self?.saveAs() }
             let done = textButton("Done") { [weak self] in self?.finish() }
@@ -225,6 +252,30 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
             return nil
         }
         return item
+    }
+
+    /// Rotate, flip and project actions in one pull-down.
+    private func buildMoreMenu() -> NSPopUpButton {
+        let b = NSPopUpButton(frame: .zero, pullsDown: true)
+        b.bezelStyle = .texturedRounded
+        b.toolTip = "Rotate, flip and save project"
+        b.addItem(withTitle: "")
+        b.item(at: 0)?.image = NSImage(systemSymbolName: "rotate.right", accessibilityDescription: "Transform")
+        let m = b.menu!
+        let rot = ClosureMenuItem(title: "Rotate Right  ⌘]") { [weak self] in self?.canvas.orient(.rotateRight) }
+        let rotL = ClosureMenuItem(title: "Rotate Left  ⌘[") { [weak self] in self?.canvas.orient(.rotateLeft) }
+        let fh = ClosureMenuItem(title: "Flip Horizontal") { [weak self] in self?.canvas.orient(.flipH) }
+        let fv = ClosureMenuItem(title: "Flip Vertical") { [weak self] in self?.canvas.orient(.flipV) }
+        let save = ClosureMenuItem(title: "Save Project…  ⌘S") { [weak self] in self?.canvasRequestsSaveProject() }
+        for i in [rot, rotL, fh, fv, .separator(), save] { m.addItem(i) }
+        return b
+    }
+
+    private func toggleLock() {
+        canvas.isLocked.toggle()
+        lockButton?.state = canvas.isLocked ? .on : .off
+        Toast.show(canvas.isLocked ? "Canvas locked" : "Canvas unlocked")
+        bar.refresh()
     }
 
     private func iconButton(_ symbol: String, tip: String, action: @escaping () -> Void) -> NSButton {
@@ -263,7 +314,7 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     private func redact() {
         Toast.show("Looking for emails, keys and numbers…")
         Task { @MainActor in
-            let rects = await Redactor.rects(in: shot.image)
+            let rects = await Redactor.rects(in: canvas.baseImage)
             canvas.addRedactions(rects)
             Toast.show(rects.isEmpty ? "Nothing sensitive found" : "Covered \(rects.count) item\(rects.count == 1 ? "" : "s"). Undo with ⌘Z.")
         }
@@ -300,7 +351,11 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
     private func result() -> Shot? {
         canvas.commitText()
         guard let img = Renderer.export(shot.image, state: canvas.state, scale: shot.scale, autoExpand: canvas.autoExpand) else { return nil }
-        return Shot(image: img, scale: shot.scale)
+        var scale = shot.scale
+        if canvas.state.outputSize != nil {
+            scale = ResizeMath.scale(shot.scale, from: Int(canvas.contentSize.width.rounded()), to: img.width)
+        }
+        return Shot(image: img, scale: scale)
     }
 
     private func copyResult() {
@@ -327,8 +382,45 @@ final class Annotator: NSWindowController, NSWindowDelegate, NSToolbarDelegate, 
         }
     }
 
+    /// What the editor holds right now, as a project: original pictures, marks and settings.
+    private func project(result r: Shot) -> Project {
+        var p = Project(base: shot.image, scale: shot.scale, windowRaw: shot.windowRaw, state: canvas.state)
+        p.locked = canvas.isLocked
+        p.resultSize = CGSize(width: r.image.width, height: r.image.height)
+        return p
+    }
+
+    func canvasRequestsSaveProject() {
+        guard let window, let r = result() else { return }
+        if let url = projectURL {
+            Toast.show(ProjectStore.save(project(result: r), to: url) ? "Project saved" : "Could not save the project")
+            return
+        }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [ProjectStore.type]
+        panel.nameFieldStringValue = (Output.fileName(for: r) as NSString).deletingPathExtension + "." + ProjectStore.ext
+        panel.directoryURL = Output.folder
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                guard let self, let r = self.result() else { return }
+                if ProjectStore.save(self.project(result: r), to: url) {
+                    self.projectURL = url
+                    Toast.show("Project saved")
+                } else {
+                    Toast.show("Could not save the project")
+                }
+            }
+        }
+    }
+
     private func finish() {
         guard let r = result() else { return }
+        if let url = projectURL {
+            ProjectStore.save(project(result: r), to: url)
+        } else if let file, canvas.isDirty {
+            ProjectStore.saveSidecar(project(result: r), for: file)
+        }
         onDone(r)
         finishing = true
         window?.close()
@@ -532,8 +624,21 @@ final class StyleBar: NSView {
     private let customColor = NSColorWell(style: .minimal)
     private let sizeControl = NSSegmentedControl(labels: ["S", "M", "L"], trackingMode: .selectOne, target: nil, action: nil)
     private let fillControl = NSSegmentedControl(labels: ["Outline", "Filled"], trackingMode: .selectOne, target: nil, action: nil)
-    private let textStyleControl = NSSegmentedControl(labels: ["Outline", "Box", "Plain"], trackingMode: .selectOne, target: nil, action: nil)
-    private let blurControl = NSSegmentedControl(labels: ["Pixelate", "Blur"], trackingMode: .selectOne, target: nil, action: nil)
+    private let textStylePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let blurControl = NSSegmentedControl(labels: Palette.redactStyles, trackingMode: .selectOne, target: nil, action: nil)
+    private let smartToggle = NSButton(checkboxWithTitle: "Snap to text", target: nil, action: nil)
+    private let aspectPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private var savedColorStack = NSStackView()
+    private var resizeGroup: NSStackView!
+    private let widthField = NSTextField(string: "")
+    private let heightField = NSTextField(string: "")
+    private let lockRatio = NSButton(checkboxWithTitle: "Keep ratio", target: nil, action: nil)
+    private let resizeInfo = NSTextField(labelWithString: "")
+    private let startColor = NSColorWell(style: .minimal)
+    private let endColor = NSColorWell(style: .minimal)
+    private let savedBgStack = NSStackView()
+    private let windowBgPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let saveBg = NSButton(title: "Save look", target: nil, action: nil)
     private let colorName = NSTextField(labelWithString: "")
     private let arrowPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let dashControl = NSSegmentedControl(labels: Palette.dashStyles, trackingMode: .selectOne, target: nil, action: nil)
@@ -567,14 +672,23 @@ final class StyleBar: NSView {
         customColor.toolTip = "Custom colour"
         colorName.textColor = .secondaryLabelColor
         colorName.font = .systemFont(ofSize: 12)
-        colorGroup = NSStackView(views: swatches + [customColor, colorName])
+        savedColorStack.spacing = 4
+        colorGroup = NSStackView(views: swatches + [customColor, savedColorStack, colorName])
         colorGroup.spacing = 4
+        rebuildSavedColors()
 
         arrowPopup.addItems(withTitles: Palette.arrowStyles)
         arrowPopup.target = self
         arrowPopup.action = #selector(arrowChanged)
         arrowPopup.toolTip = "Arrow style"
-        for c in [sizeControl, dashControl, fillControl, textStyleControl, blurControl] {
+        textStylePopup.addItems(withTitles: Palette.textStyles)
+        textStylePopup.target = self
+        textStylePopup.action = #selector(textStyleChanged)
+        textStylePopup.toolTip = "Text style"
+        smartToggle.target = self
+        smartToggle.action = #selector(smartChanged)
+        smartToggle.toolTip = "Snap the highlighter to the text lines under your drag"
+        for c in [sizeControl, dashControl, fillControl, blurControl] {
             c.target = self
             c.action = #selector(segmentChanged(_:))
             c.controlSize = .regular
@@ -587,11 +701,47 @@ final class StyleBar: NSView {
         let apply = ActionButton { [weak self] in self?.owner?.select(tool: .select) }
         apply.title = "Apply"
         apply.bezelStyle = .rounded
-        cropGroup = NSStackView(views: [reset, apply])
+        aspectPopup.addItems(withTitles: CropAspect.allCases.map(\.title))
+        aspectPopup.target = self
+        aspectPopup.action = #selector(aspectChanged)
+        aspectPopup.toolTip = "Aspect ratio"
+        cropGroup = NSStackView(views: [label("Ratio"), aspectPopup, reset, apply])
+        cropGroup.spacing = 8
+
+        for f in [widthField, heightField] {
+            f.alignment = .right
+            f.target = self
+            f.action = #selector(sizeFieldChanged(_:))
+            f.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        }
+        lockRatio.state = .on
+        resizeInfo.textColor = .secondaryLabelColor
+        resizeInfo.font = .systemFont(ofSize: 12)
+        let resetSize = ActionButton { [weak self] in self?.canvas?.setOutputSize(nil); self?.refresh() }
+        resetSize.title = "Original size"
+        resetSize.bezelStyle = .rounded
+        resizeGroup = NSStackView(views: [label("Width"), widthField, label("Height"), heightField, label("px"), lockRatio, resetSize, resizeInfo])
+        resizeGroup.spacing = 8
+
+        windowBgPopup.addItems(withTitles: ["Window as captured", "With wallpaper", "Transparent"])
+        windowBgPopup.target = self
+        windowBgPopup.action = #selector(windowBgChanged)
+        windowBgPopup.toolTip = "Change the background behind this window screenshot"
+        for w in [startColor, endColor] {
+            w.target = self
+            w.action = #selector(customBgChanged)
+        }
+        startColor.toolTip = "Gradient start"
+        endColor.toolTip = "Gradient end"
+        saveBg.target = self
+        saveBg.action = #selector(saveBackground)
+        saveBg.bezelStyle = .rounded
+        saveBg.toolTip = "Keep the current gradient as a preset"
+        savedBgStack.spacing = 4
 
         for (i, preset) in Palette.backgrounds.enumerated() {
             let s = SwatchButton(size: 24) { [weak self] in
-                self?.canvas?.updateBackground(key: "preset") { $0.preset = i; $0.enabled = true }
+                self?.canvas?.updateBackground(key: "preset") { $0.preset = i; $0.custom = nil; $0.enabled = true }
                 self?.refresh()
             }
             s.gradient = preset.colors
@@ -607,7 +757,7 @@ final class StyleBar: NSView {
         }
         padding.toolTip = "Padding"
         radius.toolTip = "Corner radius"
-        bgGroup = NSStackView(views: [bgToggle] + bgSwatches + [label("Padding"), padding, label("Corners"), radius, shadowToggle])
+        bgGroup = NSStackView(views: [bgToggle] + bgSwatches + [savedBgStack, startColor, endColor, saveBg, label("Padding"), padding, label("Corners"), radius, shadowToggle, windowBgPopup])
         bgGroup.spacing = 6
 
         hint.textColor = .secondaryLabelColor
@@ -616,8 +766,8 @@ final class StyleBar: NSView {
         zoomLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let stack = NSStackView(views: [colorGroup, sizeControl, arrowPopup, dashControl, fillControl, textStyleControl, blurControl,
-                                        cropGroup, bgGroup, hint, spacer])
+        let stack = NSStackView(views: [colorGroup, sizeControl, arrowPopup, dashControl, fillControl, textStylePopup, blurControl, smartToggle,
+                                        cropGroup, resizeGroup, bgGroup, hint, spacer])
         stack.spacing = 14
         stack.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 14)
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -656,9 +806,16 @@ final class StyleBar: NSView {
         fillControl.isHidden = !(ctx == .rect || ctx == .ellipse)
         arrowPopup.isHidden = ctx != .arrow
         dashControl.isHidden = ![.arrow, .line, .rect, .ellipse].contains(ctx) || (st.filled && (ctx == .rect || ctx == .ellipse))
-        textStyleControl.isHidden = ctx != .text
+        textStylePopup.isHidden = ctx != .text
         blurControl.isHidden = ctx != .pixelate
+        smartToggle.isHidden = ctx != .highlight
         cropGroup.isHidden = ctx != .crop
+        resizeGroup.isHidden = ctx != .resize
+        windowBgPopup.isHidden = !canvas.canChangeWindowBackground
+        let locked = canvas.isLocked
+        for v in [colorGroup, sizeControl, arrowPopup, dashControl, fillControl, textStylePopup, blurControl, smartToggle, cropGroup, resizeGroup, bgGroup] as [NSView] {
+            if locked { v.isHidden = true }
+        }
         bgGroup.isHidden = ctx != .background
 
         swatches.forEach { $0.isOn = $0.swatch == st.color }
@@ -668,18 +825,31 @@ final class StyleBar: NSView {
         arrowPopup.selectItem(at: st.arrow)
         dashControl.selectedSegment = st.dash
         fillControl.selectedSegment = st.filled ? 1 : 0
-        textStyleControl.selectedSegment = st.textStyle
-        blurControl.selectedSegment = st.blur ? 1 : 0
+        textStylePopup.selectItem(at: min(max(st.textStyle, 0), Palette.textStyles.count - 1))
+        blurControl.selectedSegment = st.blackOut ? 2 : st.blur ? 1 : 0
+        smartToggle.state = canvas.smartHighlight ? .on : .off
+        aspectPopup.selectItem(at: CropAspect.allCases.firstIndex(of: canvas.cropAspect) ?? 0)
+        rebuildSavedColors()
+        let outSize = canvas.state.outputSize ?? canvas.contentSize
+        widthField.stringValue = "\(Int(outSize.width.rounded()))"
+        heightField.stringValue = "\(Int(outSize.height.rounded()))"
+        resizeInfo.stringValue = canvas.state.outputSize == nil ? "" : "Resized"
+        windowBgPopup.selectItem(at: canvas.state.windowBackground == .wallpaper ? 1 : canvas.state.windowBackground == .transparent ? 2 : 0)
 
         let bg = canvas.state.bg
         bgToggle.state = bg.enabled ? .on : .off
-        bgSwatches.enumerated().forEach { $1.isOn = bg.enabled && $0 == bg.preset }
+        bgSwatches.enumerated().forEach { $1.isOn = bg.enabled && bg.custom == nil && $0 == bg.preset }
+        let stops = bg.stops
+        startColor.color = stops.first ?? .white
+        endColor.color = stops.last ?? .black
+        rebuildSavedBackgrounds()
         padding.doubleValue = bg.padding
         radius.doubleValue = bg.radius
         shadowToggle.state = bg.shadow ? .on : .off
 
         switch ctx {
         case .select: hint.stringValue = canvas.selected == nil ? "Click a shape to select it. Del removes, ⌘D duplicates." : ""
+        case _ where locked: hint.stringValue = "Canvas locked. Drag to pan, click the lock to edit again."
         case .crop: hint.stringValue = "Drag to crop, pull the handles to adjust, ↩ to apply"
         case .spotlight: hint.stringValue = "Drag to light up an area, the rest goes dark"
         case .pencil: hint.stringValue = ""
@@ -692,7 +862,91 @@ final class StyleBar: NSView {
         refresh()
     }
 
-    @objc private func customColorChanged() { pickColor(customColor.color) }
+    @objc private func customColorChanged() {
+        SavedStyles.addColor(Palette.hexValue(of: customColor.color))
+        pickColor(customColor.color)
+    }
+
+    /// Colours picked before, next to the fixed palette. Right-click removes one.
+    private func rebuildSavedColors() {
+        savedColorStack.arrangedSubviews.forEach { savedColorStack.removeArrangedSubview($0); $0.removeFromSuperview() }
+        let current = canvas?.style.color
+        for hex in SavedStyles.colors() {
+            let c = Palette.hex(hex)
+            let s = SwatchButton { [weak self] in self?.pickColor(c) }
+            s.swatch = c
+            s.isOn = current == c
+            s.toolTip = String(format: "Saved colour #%06X. Right-click to remove.", hex)
+            let menu = NSMenu()
+            menu.addItem(ClosureMenuItem(title: "Remove saved colour") { [weak self] in
+                SavedStyles.removeColor(hex)
+                self?.refresh()
+            })
+            s.menu = menu
+            savedColorStack.addArrangedSubview(s)
+        }
+    }
+
+    private func rebuildSavedBackgrounds() {
+        savedBgStack.arrangedSubviews.forEach { savedBgStack.removeArrangedSubview($0); $0.removeFromSuperview() }
+        let bg = canvas?.state.bg
+        for (i, stops) in SavedStyles.backgrounds().enumerated() {
+            let s = SwatchButton(size: 24) { [weak self] in
+                self?.canvas?.updateBackground(key: "saved") { $0.custom = stops; $0.enabled = true }
+                self?.refresh()
+            }
+            s.gradient = stops.map(Palette.hex)
+            s.isOn = bg?.enabled == true && bg?.custom == stops
+            s.toolTip = "Saved background. Right-click to remove."
+            let menu = NSMenu()
+            menu.addItem(ClosureMenuItem(title: "Remove saved background") { [weak self] in
+                SavedStyles.removeBackground(at: i)
+                self?.refresh()
+            })
+            s.menu = menu
+            savedBgStack.addArrangedSubview(s)
+        }
+    }
+
+    @objc private func customBgChanged() {
+        let stops = [Palette.hexValue(of: startColor.color), Palette.hexValue(of: endColor.color)]
+        canvas?.updateBackground(key: "custom") { $0.custom = stops; $0.enabled = true }
+        refresh()
+    }
+
+    @objc private func saveBackground() {
+        guard let bg = canvas?.state.bg else { return }
+        SavedStyles.addBackground(bg.stops.map(Palette.hexValue))
+        refresh()
+    }
+
+    @objc private func windowBgChanged() {
+        let i = windowBgPopup.indexOfSelectedItem
+        canvas?.setWindowBackground(i == 0 ? nil : i == 1 ? .wallpaper : .transparent)
+        refresh()
+    }
+
+    @objc private func textStyleChanged() {
+        let i = textStylePopup.indexOfSelectedItem
+        canvas?.applyStyle(key: "text") { $0.textStyle = i }
+        refresh()
+    }
+
+    @objc private func smartChanged() { canvas?.smartHighlight = smartToggle.state == .on }
+
+    @objc private func aspectChanged() {
+        canvas?.setCropAspect(CropAspect.allCases[aspectPopup.indexOfSelectedItem])
+    }
+
+    @objc private func sizeFieldChanged(_ sender: NSTextField) {
+        guard let canvas else { return }
+        let base = canvas.contentSize
+        let current = canvas.state.outputSize ?? base
+        let axis: ResizeMath.Axis = sender === widthField ? .width : .height
+        let next = ResizeMath.linked(axis, value: sender.integerValue, base: base, lock: lockRatio.state == .on, current: current)
+        canvas.setOutputSize(next == base ? nil : next)
+        refresh()
+    }
 
     @objc private func segmentChanged(_ sender: NSSegmentedControl) {
         let i = sender.selectedSegment
@@ -700,8 +954,7 @@ final class StyleBar: NSView {
         case sizeControl: canvas?.applyStyle(key: "size") { $0.size = i }
         case fillControl: canvas?.applyStyle(key: "fill") { $0.filled = i == 1 }
         case dashControl: canvas?.applyStyle(key: "dash") { $0.dash = i }
-        case textStyleControl: canvas?.applyStyle(key: "text") { $0.textStyle = i }
-        default: canvas?.applyStyle(key: "blur") { $0.blur = i == 1 }
+        default: canvas?.applyStyle(key: "blur") { $0.blur = i == 1; $0.blackOut = i == 2 }
         }
         refresh()
     }
