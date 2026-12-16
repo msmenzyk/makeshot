@@ -467,6 +467,10 @@ final class CardView: NSView, NSDraggingSource {
         }
     }
 
+    /// The card is a panel in a background app, so it is often not the key window.
+    /// Without this the first press only focuses the card and a drag needs a click first.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func mouseDown(with event: NSEvent) {
         downEvent = event
         if event.clickCount == 2 { card?.annotate() }
