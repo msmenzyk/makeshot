@@ -582,6 +582,8 @@ final class DragOutView: NSView, NSDraggingSource {
 final class SwatchButton: NSButton {
     var swatch: NSColor = .red { didSet { needsDisplay = true } }
     var gradient: [NSColor]? { didSet { needsDisplay = true } }
+    /// Thumbnail of an own background picture, drawn instead of a colour.
+    var picture: NSImage? { didSet { needsDisplay = true } }
     var isOn = false { didSet { needsDisplay = true } }
     private let handler: () -> Void
 
@@ -602,7 +604,13 @@ final class SwatchButton: NSButton {
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 3, dy: 3)
         let path = NSBezierPath(ovalIn: r)
-        if let gradient, let g = NSGradient(colors: gradient) {
+        if let picture {
+            NSGraphicsContext.saveGraphicsState()
+            path.addClip()
+            let fill = BackgroundImages.fillRect(image: picture.size, in: r.size).offsetBy(dx: r.minX, dy: r.minY)
+            picture.draw(in: fill)
+            NSGraphicsContext.restoreGraphicsState()
+        } else if let gradient, let g = NSGradient(colors: gradient) {
             g.draw(in: path, angle: -45)
         } else {
             swatch.setFill()
@@ -643,6 +651,8 @@ final class StyleBar: NSView {
     private let startColor = NSColorWell(style: .minimal)
     private let endColor = NSColorWell(style: .minimal)
     private let savedBgStack = NSStackView()
+    private let imageBgStack = NSStackView()
+    private let addBgImage = NSButton(title: "", target: nil, action: nil)
     private let windowBgPopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let saveBg = NSButton(title: "Save look", target: nil, action: nil)
     private let colorName = NSTextField(labelWithString: "")
@@ -744,10 +754,17 @@ final class StyleBar: NSView {
         saveBg.bezelStyle = .rounded
         saveBg.toolTip = "Keep the current gradient as a preset"
         savedBgStack.spacing = 4
+        imageBgStack.spacing = 4
+        addBgImage.image = NSImage(systemSymbolName: "photo.badge.plus", accessibilityDescription: "Add picture")
+        addBgImage.imagePosition = .imageOnly
+        addBgImage.bezelStyle = .rounded
+        addBgImage.target = self
+        addBgImage.action = #selector(pickBackgroundImage)
+        addBgImage.toolTip = "Use your own picture as the background"
 
         for (i, preset) in Palette.backgrounds.enumerated() {
             let s = SwatchButton(size: 24) { [weak self] in
-                self?.canvas?.updateBackground(key: "preset") { $0.preset = i; $0.custom = nil; $0.enabled = true }
+                self?.canvas?.updateBackground(key: "preset") { $0.preset = i; $0.custom = nil; $0.image = nil; $0.enabled = true }
                 self?.refresh()
             }
             s.gradient = preset.colors
@@ -763,7 +780,7 @@ final class StyleBar: NSView {
         }
         padding.toolTip = "Padding"
         radius.toolTip = "Corner radius"
-        bgGroup = NSStackView(views: [bgToggle] + bgSwatches + [savedBgStack, startColor, endColor, saveBg, label("Padding"), padding, label("Corners"), radius, shadowToggle, windowBgPopup])
+        bgGroup = NSStackView(views: [bgToggle] + bgSwatches + [savedBgStack, startColor, endColor, saveBg, imageBgStack, addBgImage, label("Padding"), padding, label("Corners"), radius, shadowToggle, windowBgPopup])
         bgGroup.spacing = 6
 
         hint.textColor = .secondaryLabelColor
@@ -844,11 +861,14 @@ final class StyleBar: NSView {
 
         let bg = canvas.state.bg
         bgToggle.state = bg.enabled ? .on : .off
-        bgSwatches.enumerated().forEach { $1.isOn = bg.enabled && bg.custom == nil && $0 == bg.preset }
+        bgSwatches.enumerated().forEach { $1.isOn = bg.enabled && bg.custom == nil && bg.image == nil && $0 == bg.preset }
         let stops = bg.stops
         startColor.color = stops.first ?? .white
         endColor.color = stops.last ?? .black
         rebuildSavedBackgrounds()
+        rebuildBackgroundImages()
+        // A picture is already kept, so "Save look" is for gradients only.
+        saveBg.isEnabled = bg.image == nil
         padding.doubleValue = bg.padding
         radius.doubleValue = bg.radius
         shadowToggle.state = bg.shadow ? .on : .off
@@ -898,11 +918,11 @@ final class StyleBar: NSView {
         let bg = canvas?.state.bg
         for (i, stops) in SavedStyles.backgrounds().enumerated() {
             let s = SwatchButton(size: 24) { [weak self] in
-                self?.canvas?.updateBackground(key: "saved") { $0.custom = stops; $0.enabled = true }
+                self?.canvas?.updateBackground(key: "saved") { $0.custom = stops; $0.image = nil; $0.enabled = true }
                 self?.refresh()
             }
             s.gradient = stops.map(Palette.hex)
-            s.isOn = bg?.enabled == true && bg?.custom == stops
+            s.isOn = bg?.enabled == true && bg?.image == nil && bg?.custom == stops
             s.toolTip = "Saved background. Right-click to remove."
             let menu = NSMenu()
             menu.addItem(ClosureMenuItem(title: "Remove saved background") { [weak self] in
@@ -916,8 +936,51 @@ final class StyleBar: NSView {
 
     @objc private func customBgChanged() {
         let stops = [Palette.hexValue(of: startColor.color), Palette.hexValue(of: endColor.color)]
-        canvas?.updateBackground(key: "custom") { $0.custom = stops; $0.enabled = true }
+        canvas?.updateBackground(key: "custom") { $0.custom = stops; $0.image = nil; $0.enabled = true }
         refresh()
+    }
+
+    /// One round thumbnail per stored picture. Right-click removes it.
+    private func rebuildBackgroundImages() {
+        imageBgStack.arrangedSubviews.forEach { imageBgStack.removeArrangedSubview($0); $0.removeFromSuperview() }
+        let bg = canvas?.state.bg
+        for url in BackgroundImages.list() {
+            guard let picture = BackgroundImages.image(atPath: url.path) else { continue }
+            let s = SwatchButton(size: 24) { [weak self] in
+                self?.canvas?.updateBackground(key: "image") { $0.image = url.path; $0.enabled = true }
+                self?.refresh()
+            }
+            s.picture = NSImage(cgImage: picture, size: NSSize(width: picture.width, height: picture.height))
+            s.isOn = bg?.enabled == true && bg?.image == url.path
+            s.toolTip = "\(url.lastPathComponent). Right-click to remove."
+            let menu = NSMenu()
+            menu.addItem(ClosureMenuItem(title: "Remove picture") { [weak self] in
+                BackgroundImages.remove(url)
+                self?.canvas?.needsDisplay = true
+                self?.refresh()
+            })
+            s.menu = menu
+            imageBgStack.addArrangedSubview(s)
+        }
+    }
+
+    @objc private func pickBackgroundImage() {
+        guard let window else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a picture for the background"
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let url = panel.url else { return }
+            MainActor.assumeIsolated {
+                guard let stored = BackgroundImages.add(url) else {
+                    Toast.show("Can't use \(url.lastPathComponent) as a background")
+                    return
+                }
+                self?.canvas?.updateBackground(key: "image") { $0.image = stored.path; $0.enabled = true }
+                self?.refresh()
+            }
+        }
     }
 
     @objc private func saveBackground() {
