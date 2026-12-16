@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+## [0.3.0] - 2026-12-16
 
+### Added
 - Capture multiple areas (⇧⌘8): drag each area, click an area to remove it, press Enter. The result is one image with the rest of the screen masked (solid colour or blur), or only the cut-outs stacked. Layout and mask are in Settings → Screenshots, and L switches the layout while selecting.
+- Annotate: use your own picture as the background. Add it with the photo button in the Background tool. It stays in the bar as a thumbnail, and a right-click removes it.
+
+### Changed
+- Quick Access: the card buttons are dark glass chips with a pool blue rim (Liquid Glass on macOS 26), and the cursor becomes a hand over them.
+
+### Fixed
+- Quick Access: dragging a card works on the first try, with no click before it.
 
 ## [0.2.0] - 2026-12-15
 
