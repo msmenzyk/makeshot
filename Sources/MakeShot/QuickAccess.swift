@@ -217,7 +217,7 @@ final class QuickCard: NSPanel {
             panel.directoryURL = Output.folder
             guard panel.runModal() == .OK, let url = panel.url else { return }
             try? FileManager.default.removeItem(at: url)
-            if (try? FileManager.default.copyItem(at: file, to: url)) != nil { Toast.show("Saved \(url.lastPathComponent)"); onClose?() }
+            if (try? FileManager.default.copyItem(at: file, to: url)) != nil { Toast.show("Saved \(url.lastPathComponent)") }
             else { Toast.show("Save failed") }
             return
         }
@@ -226,7 +226,8 @@ final class QuickCard: NSPanel {
         panel.nameFieldStringValue = file?.lastPathComponent ?? Output.fileName(for: shot)
         panel.directoryURL = Output.folder
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        if Output.save(shot, to: url) != nil { Toast.show("Saved \(url.lastPathComponent)"); onClose?() }
+        // The card stays, now tied to the saved file, so a later edit updates that file.
+        if Output.save(shot, to: url) != nil { file = url; Toast.show("Saved \(url.lastPathComponent)") }
     }
 
     /// Writes the card to the save folder. Returns false when it failed.
