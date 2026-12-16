@@ -44,6 +44,7 @@ A free, open source screenshot tool for macOS: capture, annotate, pin and OCR. N
 | ⇧⌘5 | Start or stop a screen recording |
 | ⇧⌘6 | Capture the previous area again |
 | ⇧⌘7 | Scrolling capture: select an area, scroll, press Done for one tall image |
+| ⇧⌘8 | Capture multiple areas: drag each area, press Enter for one image with the rest masked (or the cut-outs stacked, key L) |
 | ⇧⌘A | Capture for an agent: select an area, the file path is copied for Claude Code or Codex |
 | (set in Settings) | Self-timer: select an area, 5 s countdown, capture |
 
@@ -51,7 +52,7 @@ Change them in Settings → Shortcuts. ⇧⌘3 and ⇧⌘4 need the macOS screen
 
 ## Links for scripts and agents
 
-`makeshot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `timer`, `record`, `all-in-one`, `settings`, `annotate?path=/absolute/file.png` and `edit-video?path=/absolute/file.mp4`. Try `open makeshot://capture-area` in Terminal. MakeShot asks once before it accepts links (Settings → General).
+`makeshot://capture-area`, `capture-window`, `capture-fullscreen`, `capture-text`, `capture-previous`, `capture-multi-area`, `timer`, `record`, `all-in-one`, `settings`, `annotate?path=/absolute/file.png` and `edit-video?path=/absolute/file.mp4`. Try `open makeshot://capture-area` in Terminal. MakeShot asks once before it accepts links (Settings → General).
 
 ## AI agents (MCP)
 

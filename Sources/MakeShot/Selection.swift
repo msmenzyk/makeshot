@@ -37,17 +37,18 @@ final class SelectionController {
         }
     }
 
-    static func start(mode: SelectMode, allowWindowMode: Bool = true, completion: @escaping (Shot?) -> Void) {
+    /// With `multi`, each drag adds an area and Enter gives one image built from all of them (see MultiArea).
+    static func start(mode: SelectMode, allowWindowMode: Bool = true, multi: Bool = false, completion: @escaping (Shot?) -> Void) {
         guard current == nil else { return }
         let c = SelectionController()
         current = c
         c.completion = completion
         Task { @MainActor in
-            await c.show(mode: mode, allowWindowMode: allowWindowMode)
+            await c.show(mode: mode, allowWindowMode: allowWindowMode, multi: multi)
         }
     }
 
-    private func show(mode: SelectMode, allowWindowMode: Bool) async {
+    private func show(mode: SelectMode, allowWindowMode: Bool, multi: Bool = false) async {
         var frozen: [(NSScreen, CGImage)] = []
         let cursor = Prefs.shared.captureCursor, hideIcons = Prefs.shared.hideDesktopIcons
         for screen in NSScreen.screens {
@@ -64,6 +65,8 @@ final class SelectionController {
         for (screen, image) in frozen {
             let w = OverlayWindow(screen: screen, frozen: image, mode: mode, allowWindowMode: allowWindowMode, windows: windowList)
             w.onFinish = { [weak self] shot in self?.finish(shot) }
+            w.view.multi = multi
+            w.onMultiDone = { [weak self] in self?.finishMulti() }
             w.onAreaChosen = { r in
                 SelectionController.lastArea = (Capture.displayID(of: screen),
                                                 CGRect(x: r.minX, y: screen.frame.height - r.maxY, width: r.width, height: r.height))
@@ -83,6 +86,13 @@ final class SelectionController {
         for w in windows { w.orderFrontRegardless() }
         let mouse = NSEvent.mouseLocation
         (windows.first { $0.frame.contains(mouse) } ?? windows.first)?.makeKey()
+    }
+
+    /// Enter in multi-area mode. The areas of one screen make the image: the key screen first.
+    private func finishMulti() {
+        let withAreas = windows.filter { !$0.view.areas.isEmpty }
+        guard let source = withAreas.first(where: \.isKeyWindow) ?? withAreas.first else { NSSound.beep(); return }
+        finish(source.view.multiShot())
     }
 
     private func finishPick(_ result: (NSScreen, CGRect)?) {
@@ -110,6 +120,7 @@ final class OverlayWindow: NSWindow {
     var onModeChange: ((SelectMode) -> Void)?
     var onPick: ((NSRect) -> Void)?
     var onAreaChosen: ((NSRect) -> Void)?
+    var onMultiDone: (() -> Void)?
 
     init(screen: NSScreen, frozen: CGImage, mode: SelectMode, allowWindowMode: Bool, windows: [(id: CGWindowID, frame: NSRect)]) {
         view = OverlayView(frame: NSRect(origin: .zero, size: screen.frame.size))
@@ -150,6 +161,9 @@ final class OverlayView: NSView {
     }
     var allowWindowMode = true
     var picksRect = false
+    /// Multi-area mode: each drag adds an area, a click on an area removes it, Enter finishes.
+    var multi = false
+    var areas: [NSRect] = [] // internal for tests
     var windows: [(id: CGWindowID, frame: NSRect)] = []
     weak var owner: OverlayWindow?
 
@@ -228,7 +242,9 @@ final class OverlayView: NSView {
         case .window: highlight = hoveredWindow?.rect
         }
 
-        if let r = highlight, r.width > 0, r.height > 0 {
+        if multi {
+            drawAreas(ctx)
+        } else if let r = highlight, r.width > 0, r.height > 0 {
             let path = CGMutablePath()
             path.addRect(bounds)
             path.addRect(r)
@@ -256,12 +272,41 @@ final class OverlayView: NSView {
                      at: NSPoint(x: min(m.x + 16, bounds.width - 90), y: max(m.y - 32, 8)), centered: false)
         }
 
-        if allowWindowMode {
+        if multi {
+            let count = areas.isEmpty ? "" : " \(areas.count)"
+            drawPill("Drag to add an area · Click an area to remove it · L: \(Prefs.shared.multiAreaLayout.word) · Enter: capture\(count) · Esc: cancel",
+                     at: NSPoint(x: bounds.midX, y: 40), centered: true)
+        } else if allowWindowMode {
             let verb = picksRect ? "to record" : "to select"
             let ratio = picksRect && mode == .area ? " · R: ratio \(RecExtraPrefs.aspect.label) · ⇧: 1:1" : ""
             let hint = mode == .area ? "Drag \(verb)\(ratio) · Space: window · Esc: cancel" : "Click a window \(verb) · Space: area · Esc: cancel"
             drawPill(hint, at: NSPoint(x: bounds.midX, y: 40), centered: true)
         }
+    }
+
+    /// Multi-area mode: the whole screen is dimmed, and every area (plus the one being dragged) shows through.
+    private func drawAreas(_ ctx: CGContext) {
+        ctx.fill(bounds)
+        let dragged = selection.flatMap { $0.width > 0 && $0.height > 0 ? $0 : nil }
+        let lit = areas + [dragged].compactMap { $0 }
+        guard !lit.isEmpty else { return }
+        ctx.saveGState()
+        ctx.clip(to: lit)
+        ctx.draw(frozen, in: bounds)
+        ctx.restoreGState()
+        ctx.setStrokeColor(NSColor.white.cgColor)
+        ctx.setLineWidth(1)
+        for r in lit { ctx.stroke(r.insetBy(dx: -0.5, dy: -0.5)) }
+        // The number is the place of the area in a stacked image.
+        for (i, r) in areas.enumerated() { drawPill("\(i + 1)", at: NSPoint(x: r.minX + 12, y: r.maxY - 26), centered: false) }
+        if let dragged { drawSizeLabel(for: dragged) }
+    }
+
+    /// One image from all areas, built as Settings → Screenshots says.
+    func multiShot() -> Shot? {
+        let prefs = Prefs.shared
+        return MultiArea.compose(frozen, areas: areas.map(pixelRect), layout: prefs.multiAreaLayout, mask: prefs.multiAreaMask, scale: scale)
+            .map { Shot(image: $0, scale: scale) }
     }
 
     private func drawSizeLabel(for r: NSRect) {
@@ -373,6 +418,17 @@ final class OverlayView: NSView {
     override func mouseUp(with event: NSEvent) {
         switch mode {
         case .area:
+            if multi {
+                // A real drag adds an area. A click (no drag) on an area removes the top one under the mouse.
+                let p = convert(event.locationInWindow, from: nil)
+                if let r = selection, r.width >= 3, r.height >= 3 {
+                    areas.append(r.intersection(bounds))
+                } else if let i = areas.lastIndex(where: { $0.contains(p) }) {
+                    areas.remove(at: i)
+                }
+                start = nil; current = nil; needsDisplay = true
+                return
+            }
             guard let r = selection, r.width >= 3, r.height >= 3 else {
                 start = nil; current = nil; needsDisplay = true
                 return
@@ -413,10 +469,14 @@ final class OverlayView: NSView {
 
     /// Part of the frozen screen, `r` in view points.
     private func cropFrozen(_ r: NSRect) -> Shot? {
+        frozen.cropping(to: pixelRect(r)).map { Shot(image: $0, scale: scale) }
+    }
+
+    /// `r` in view points as a rectangle in frozen-image pixels (top-left origin).
+    private func pixelRect(_ r: NSRect) -> CGRect {
         let clipped = r.intersection(bounds)
-        let px = CGRect(x: (clipped.minX * scale).rounded(), y: ((bounds.height - clipped.maxY) * scale).rounded(),
-                        width: (clipped.width * scale).rounded(), height: (clipped.height * scale).rounded())
-        return frozen.cropping(to: px).map { Shot(image: $0, scale: scale) }
+        return CGRect(x: (clipped.minX * scale).rounded(), y: ((bounds.height - clipped.maxY) * scale).rounded(),
+                      width: (clipped.width * scale).rounded(), height: (clipped.height * scale).rounded())
     }
 
     /// Arrow keys move the cursor (and the selection corner while dragging) by 1 point, 10 with Shift.
@@ -436,6 +496,14 @@ final class OverlayView: NSView {
         switch Int(event.keyCode) {
         case 53: // Esc
             owner?.onFinish?(nil)
+        case 36 where multi, 76 where multi: // Return, Enter
+            owner?.onMultiDone?()
+        case 51 where multi, 117 where multi: // Delete: drop the last area
+            if !areas.isEmpty { areas.removeLast() }
+            needsDisplay = true
+        case 37 where multi: // L: next layout
+            Prefs.shared.multiAreaLayout = Prefs.shared.multiAreaLayout.next
+            needsDisplay = true
         case 15 where picksRect && mode == .area: // R: next aspect ratio
             RecExtraPrefs.aspect = RecExtraPrefs.aspect.next
             needsDisplay = true

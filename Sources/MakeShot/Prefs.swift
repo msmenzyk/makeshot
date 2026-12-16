@@ -52,7 +52,7 @@ struct KeyCombo: Codable, Equatable {
 }
 
 enum HotKeyAction: String, CaseIterable, Identifiable {
-    case area, window, fullscreen, ocr, record, previousArea, timer, allInOne, agent, scrolling
+    case area, window, fullscreen, ocr, record, previousArea, timer, allInOne, agent, scrolling, multiArea
     case qaSaveAll, qaCloseAll, qaToggle
     case restoreLast, openHistory, togglePins, closePins, pinLast, pinImage, copyArea, saveArea, annotateArea, pinArea
     var id: String { rawValue }
@@ -78,6 +78,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .allInOne: "All-In-One"
         case .agent: "Capture for Agent (copy path)"
         case .scrolling: "Scrolling Capture"
+        case .multiArea: "Capture Multiple Areas"
         case .qaSaveAll: "Save All Overlays"
         case .qaCloseAll: "Close All Overlays"
         case .qaToggle: "Hide or Show Overlays"
@@ -106,6 +107,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .allInOne: "square.grid.2x2"
         case .agent: "terminal"
         case .scrolling: "arrow.up.and.down.text.horizontal"
+        case .multiArea: "rectangle.3.group"
         case .qaSaveAll: "square.and.arrow.down.on.square"
         case .qaCloseAll: "xmark.square"
         case .qaToggle: "eye.slash"
@@ -139,6 +141,7 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
         case .allInOne: return KeyCombo(key: kVK_ANSI_1, mods: m)
         case .agent: return KeyCombo(key: kVK_ANSI_A, mods: m)
         case .scrolling: return KeyCombo(key: kVK_ANSI_7, mods: m)
+        case .multiArea: return KeyCombo(key: kVK_ANSI_8, mods: m)
         }
     }
 }

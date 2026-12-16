@@ -211,6 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, Record
         case .allInOne: AllInOne.toggle { [weak self] picked in self?.run(picked) }
         case .agent: captureForAgent()
         case .scrolling: ScrollingCapture.shared.start { [weak self] shot in self?.handle(shot) }
+        case .multiArea: SelectionController.start(mode: .area, allowWindowMode: false, multi: true) { [weak self] in self?.handle($0) }
         case .qaSaveAll: QuickAccess.shared.saveAll()
         case .qaCloseAll: QuickAccess.shared.closeAll()
         case .qaToggle: QuickAccess.shared.toggleHidden()

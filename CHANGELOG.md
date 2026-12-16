@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Capture multiple areas (⇧⌘8): drag each area, click an area to remove it, press Enter. The result is one image with the rest of the screen masked (solid colour or blur), or only the cut-outs stacked. Layout and mask are in Settings → Screenshots, and L switches the layout while selecting.
+
 ## [0.2.0] - 2026-12-15
 
 Most CleanShot X features, except Cloud. Settings import from CleanShot X in one click.

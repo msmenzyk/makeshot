@@ -33,6 +33,7 @@ enum URLCommands {
         case "all-in-one": return .action(.allInOne)
         case "capture-agent", "agent": return .action(.agent)
         case "capture-scrolling", "scrolling": return .action(.scrolling)
+        case "capture-multi-area", "multi-area": return .action(.multiArea)
         case "restore-last", "restore-last-capture": return .action(.restoreLast)
         case "history", "open-history": return .action(.openHistory)
         case "toggle-pins": return .action(.togglePins)
