@@ -49,6 +49,8 @@ struct ProjectJSON: Codable {
         var padding, radius: Double
         var shadow: Bool
         var custom: [Int]?
+        /// File name of an own picture in the Backgrounds folder.
+        var image: String?
     }
 
     var version = 1
@@ -101,7 +103,8 @@ enum ProjectStore {
         let bg = p.state.bg
         return ProjectJSON(scale: Double(p.scale), marks: marks, crop: p.state.crop.map(ProjectJSON.Rect.init),
                            bg: .init(enabled: bg.enabled, preset: bg.preset, padding: Double(bg.padding), radius: Double(bg.radius),
-                                     shadow: bg.shadow, custom: bg.custom),
+                                     shadow: bg.shadow, custom: bg.custom,
+                                     image: bg.image.map { URL(fileURLWithPath: $0).lastPathComponent }),
                            hasCurrent: p.state.base != nil, hasWindow: p.windowRaw != nil, transformed: p.state.transformed,
                            windowBackground: p.state.windowBackground?.rawValue,
                            outputSize: p.state.outputSize.map { [Double($0.width), Double($0.height)] },
@@ -150,8 +153,15 @@ enum ProjectStore {
         let padding = j.bg.padding.isFinite ? min(max(j.bg.padding, 0), 160) : 56
         let radius = j.bg.radius.isFinite ? min(max(j.bg.radius, 0), 32) : 10
         let custom = j.bg.custom.flatMap { $0.count >= 2 && $0.allSatisfy { (0...0xFFFFFF).contains($0) } ? $0 : nil }
+        // Only a bare file name from our own folder: a project must not point the editor at any file on disk.
+        let picture = j.bg.image.flatMap { name -> String? in
+            guard !name.isEmpty, name == URL(fileURLWithPath: name).lastPathComponent, name != "..", name != "." else { return nil }
+            let path = BackgroundImages.folder.appendingPathComponent(name).path
+            return FileManager.default.fileExists(atPath: path) ? path : nil
+        }
         st.bg = Background(enabled: j.bg.enabled, preset: min(max(j.bg.preset, 0), Palette.backgrounds.count - 1),
-                           padding: CGFloat(padding), radius: CGFloat(radius), shadow: j.bg.shadow, custom: custom)
+                           padding: CGFloat(padding), radius: CGFloat(radius), shadow: j.bg.shadow, custom: custom,
+                           image: picture)
         st.base = current
         st.transformed = j.transformed
         st.windowBackground = j.windowBackground.flatMap(WindowBackground.init)

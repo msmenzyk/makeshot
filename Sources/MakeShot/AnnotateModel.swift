@@ -444,6 +444,8 @@ struct Background {
     var shadow = true
     /// Own gradient stops (0xRRGGBB). When set, they replace the preset.
     var custom: [Int]?
+    /// Own picture (file path) that covers the gradient. The gradient shows again when the file is gone.
+    var image: String?
 
     var stops: [NSColor] {
         if let custom, custom.count >= 2 { return custom.map(Palette.hex) }
@@ -514,7 +516,13 @@ enum Renderer {
 
         if layout.pad > 0 {
             let stops = state.bg.stops.map(\.cgColor) as CFArray
-            if let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: stops, locations: nil) {
+            if let picture = state.bg.image.flatMap(BackgroundImages.image(atPath:)) {
+                ctx.saveGState()
+                ctx.clip(to: CGRect(origin: .zero, size: layout.size))
+                let fill = BackgroundImages.fillRect(image: CGSize(width: picture.width, height: picture.height), in: layout.size)
+                drawFlipped(picture, in: fill, ctx: ctx)
+                ctx.restoreGState()
+            } else if let g = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: stops, locations: nil) {
                 ctx.drawLinearGradient(g, start: .zero, end: CGPoint(x: layout.size.width, y: layout.size.height),
                                        options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
             }
