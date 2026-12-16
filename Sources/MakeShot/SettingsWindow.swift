@@ -399,6 +399,7 @@ private struct ScreenshotsTab: View {
             }
             ScreenshotExtras()
             CaptureExtrasSettings()
+            MultiAreaSettings()
             Section("Cursor") {
                 Toggle("Include the mouse cursor in screenshots", isOn: Binding(get: { p.captureCursor }, set: { p.captureCursor = $0 }))
                 Toggle("Hide desktop icons in screenshots", isOn: Binding(get: { p.hideDesktopIcons }, set: { p.hideDesktopIcons = $0 }))
