@@ -18,9 +18,7 @@ final class GlassChip: NSView {
 
     init(button: ActionButton) {
         self.button = button
-        if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
-            glass.contentView = button
+        if let glass = GlassChip.makeGlass(holding: button) {
             backdrop = glass
             shade = nil
         } else {
@@ -61,14 +59,38 @@ final class GlassChip: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    // Liquid Glass needs the macOS 26 SDK to compile (it ships with the Swift 6.2 toolchain) and macOS 26 to run.
+    // Older toolchains, such as the CI runner, build the blur path only.
+
+    private static func makeGlass(holding button: NSView) -> NSView? {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.contentView = button
+            return glass
+        }
+        #endif
+        return nil
+    }
+
+    /// Sets the radius and the tint on Liquid Glass. Returns false on the blur path, which the caller styles itself.
+    private func styleGlass(radius: CGFloat? = nil, tint: NSColor? = nil) -> Bool {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), let glass = backdrop as? NSGlassEffectView {
+            if let radius { glass.cornerRadius = radius }
+            if let tint { glass.tintColor = tint }
+            return true
+        }
+        #endif
+        return false
+    }
+
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         let radius = min(newSize.width, newSize.height) / 2
         layer?.cornerRadius = radius
         backdrop.frame = bounds
-        if #available(macOS 26.0, *), let glass = backdrop as? NSGlassEffectView {
-            glass.cornerRadius = radius
-        } else {
+        if !styleGlass(radius: radius) {
             backdrop.layer?.cornerRadius = radius
             shade?.frame = bounds
             shade?.layer?.cornerRadius = radius
@@ -80,11 +102,7 @@ final class GlassChip: NSView {
     private func refresh() {
         let fill = isHovered ? accent : Brand.nsInk.withAlphaComponent(0.8)
         layer?.borderColor = (isHovered ? NSColor.white.withAlphaComponent(0.7) : accent).cgColor
-        if #available(macOS 26.0, *), let glass = backdrop as? NSGlassEffectView {
-            glass.tintColor = fill
-        } else {
-            shade?.layer?.backgroundColor = fill.cgColor
-        }
+        if !styleGlass(tint: fill) { shade?.layer?.backgroundColor = fill.cgColor }
         button.contentTintColor = isHovered ? .white : restColor
     }
 
