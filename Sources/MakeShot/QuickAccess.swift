@@ -113,6 +113,11 @@ final class QuickCard: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    override func orderOut(_ sender: Any?) {
+        thumb.endHover()
+        super.orderOut(sender)
+    }
+
     func fileForDrag() -> URL? {
         if let file, FileManager.default.fileExists(atPath: file.path) { return file }
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(Output.fileName(for: shot))
@@ -292,9 +297,10 @@ final class CardView: NSView, NSDraggingSource {
     weak var card: QuickCard?
     var image: NSImage?
     // Internal so previews and tests can show the buttons.
-    var hovering = false { didSet { (buttons + [trashButton].compactMap { $0 }).forEach { $0.isHidden = !hovering }; needsDisplay = true } }
-    private var buttons: [NSButton] = []
-    private(set) var trashButton: NSButton?
+    var hovering = false { didSet { allChips.forEach { $0.isHidden = !hovering }; needsDisplay = true } }
+    private var chips: [GlassChip] = []
+    private(set) var trashChip: GlassChip?
+    private var allChips: [GlassChip] { chips + [trashChip].compactMap { $0 } }
     private var downEvent: NSEvent?
     private var swipe = SwipeDownTracker()
     /// Subtle dot on the newest card.
@@ -322,61 +328,49 @@ final class CardView: NSView, NSDraggingSource {
         let copy = makeButton("doc.on.doc", tip: "Copy", size: 15) { [weak self] in self?.card?.copy() }
         let save = makeButton("square.and.arrow.down", tip: "Save as…", size: 15) { [weak self] in self?.card?.saveAs() }
         let share = makeButton("square.and.arrow.up", tip: "Share…", size: 15) {}
-        (share as? ActionButton)?.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
+        share.button.onClickWithSender = { [weak self] sender in self?.card?.share(from: sender) }
         let slack = makeButton("paperplane", tip: "Send to Slack…", size: 15) { [weak self] in self?.card?.sendToSlack() }
-        buttons = [close, pin, edit, finder, save, copy, share, slack]
+        chips = [close, pin, edit, finder, save, copy, share, slack]
         // Next to Close, red so it is not hit by mistake. The file goes to the Trash, so it can be put back.
         let trash = makeButton("trash", tip: "Move to Trash") { [weak self] in self?.card?.moveToTrash() }
-        trash.contentTintColor = .systemRed
-        trashButton = trash
-        (buttons + [trash]).forEach { $0.isHidden = true; addSubview($0) }
+        trash.restColor = .systemRed
+        trash.accent = .systemRed
+        trashChip = trash
+        allChips.forEach { $0.isHidden = true; addSubview($0) }
         layoutButtons()
     }
 
     /// Corner buttons and the middle row, placed for the current card size.
     func layoutButtons() {
-        guard buttons.count == 8 else { return }
+        guard chips.count == 8 else { return }
         let d: CGFloat = 28, m: CGFloat = 7
-        let (close, pin, edit, finder) = (buttons[0], buttons[1], buttons[2], buttons[3])
+        let (close, pin, edit, finder) = (chips[0], chips[1], chips[2], chips[3])
         close.frame = NSRect(x: m, y: bounds.height - d - m, width: d, height: d)
-        trashButton?.frame = NSRect(x: m + d + 6, y: bounds.height - d - m, width: d, height: d)
+        trashChip?.frame = NSRect(x: m + d + 6, y: bounds.height - d - m, width: d, height: d)
         pin.frame = NSRect(x: bounds.width - d - m, y: bounds.height - d - m, width: d, height: d)
         edit.frame = NSRect(x: bounds.width - d - m, y: m, width: d, height: d)
         finder.frame = NSRect(x: m, y: m, width: d, height: d)
         let big: CGFloat = 38, gap: CGFloat = 10
-        let row = Array(buttons[4...])
+        let row = Array(chips[4...])
         let rowWidth = CGFloat(row.count) * big + CGFloat(row.count - 1) * gap
         for (i, b) in row.enumerated() {
             b.frame = NSRect(x: bounds.midX - rowWidth / 2 + CGFloat(i) * (big + gap), y: bounds.midY - big / 2, width: big, height: big)
-            b.layer?.cornerRadius = big / 2
         }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Solid white chip with a dark symbol, so it stays readable on any screenshot (light, dark or busy).
-    private func chip(_ b: NSButton, radius: CGFloat) {
-        b.isBordered = false
-        b.wantsLayer = true
-        b.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.96).cgColor
-        b.layer?.cornerRadius = radius
-        b.layer?.shadowColor = NSColor.black.cgColor
-        b.layer?.shadowOpacity = 0.35
-        b.layer?.shadowRadius = 3
-        b.layer?.shadowOffset = CGSize(width: 0, height: -1)
-        b.contentTintColor = NSColor(white: 0.1, alpha: 1)
-    }
-
-    private func makeButton(_ symbol: String, tip: String, size: CGFloat = 12, action: @escaping () -> Void) -> NSButton {
+    /// Dark glass chip with a white symbol. The card dims under the mouse, so it stays readable on any screenshot.
+    private func makeButton(_ symbol: String, tip: String, size: CGFloat = 12, action: @escaping () -> Void) -> GlassChip {
         let b = ActionButton(action: action)
         b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: tip)?
-            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold))
+            .withSymbolConfiguration(.init(pointSize: size, weight: .bold))
         b.imagePosition = .imageOnly
         b.toolTip = tip
-        b.showsHandCursor = true
-        chip(b, radius: 14)
-        return b
+        return GlassChip(button: b)
     }
+
+    func endHover() { allChips.forEach { $0.endHover() } }
 
     override func draw(_ dirtyRect: NSRect) {
         NSColor.windowBackgroundColor.setFill()
